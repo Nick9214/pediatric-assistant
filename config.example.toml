@@ -1,0 +1,16 @@
+# Non-secret configuration of the assistant service.
+# Copy this file to config.toml (git-ignored) and adjust it.
+# Secrets such as OPENAI_API_KEY never go here: see .env.example.
+
+# Minimum level of the log messages: DEBUG, INFO, WARNING or ERROR.
+log_level = "INFO"
+
+# OpenAI embedding model for documents and questions (D-031). Changing it requires
+# rebuilding the index: uv run --env-file .env python -m app.commands.build_index
+embedding_model = "text-embedding-3-large"
+
+# Directory of the index files, written by build_index and loaded by the service.
+index_dir = "data/index"
+
+# How many documents are retrieved for each question.
+retrieval_top_k = 3

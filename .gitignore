@@ -1,0 +1,12 @@
+# Python and tooling
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Local configuration and secrets
+.env
+config.toml
+
+# Source PDFs and the built index stay local until D-011 is closed
+data/raw/*.pdf
+data/index/

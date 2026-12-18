@@ -1,0 +1,375 @@
+# Decisions
+
+Append-only log of choices between non-obvious alternatives. Template and rules: `CLAUDE.md` §7.
+
+## D-001 — Call OpenAI through its Python SDK, without LangChain
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** The assistant needs to call an OpenAI model with structured output. The expected flow is a fixed workflow (safety checks → retrieval → generation → citation check), not an agent with many tools.
+- **Options considered:** A) OpenAI Python SDK directly, with Pydantic models for structured output. B) LangChain on top of OpenAI, either with its ready-made RAG chains or with its components composed explicitly.
+- **Decision:** A — OpenAI Python SDK directly.
+- **Rationale:** For a fixed workflow with one model call per answer, LangChain adds a layer of abstraction and dependencies without a concrete benefit; the plain SDK keeps the code shorter and easier for a reviewer to follow. This is the 80/20 choice. It also keeps the steps the challenge evaluates visible in our code. A ready-made RAG chain reduces the answer to one call, but the prompt it uses unless replaced (a generic "use the context, say you don't know"), how the documents are formatted for the model (which fields, ids or URLs it sees) and what is returned as sources live inside the library. Those are exactly the grounding, refusal and citation steps a reviewer needs to check, and they would have to look them up in LangChain instead of reading this repository. LangChain can be used explicitly, with our own prompt and steps, so that nothing is hidden; but then we write the same steps in its syntax, with one more layer and its dependencies. With the plain SDK each step is a named function of ours and the prompt is a constant in the repository.
+- **Consequences:** Retrieval, prompt assembly and retries are written explicitly in `app/functions/`. To be re-evaluated during development if a concrete need for LangChain appears (e.g. an agent with tools); a change would be recorded as a new decision. Tracing and evaluation tools such as LangSmith don't require LangChain, so choosing them later doesn't reopen this decision.
+
+## D-002 — A fixed, step-by-step workflow, with a naive RAG as the measured baseline
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** The assistant must answer only from the sources, abstain when they don't cover a question, and never diagnose or prescribe. We need to decide how the request is processed end to end.
+- **Options considered:**
+  - A) A fixed workflow: input check → retrieval → generation with structured output → citation check in code → answer assembly.
+  - B) A single prompt that classifies, answers and refuses on its own, on top of retrieval.
+  - C) An agent that decides by itself whether to search, refuse or escalate.
+- **Decision:** A. B is built first, on purpose, as the baseline of the first increment.
+- **Rationale:** With A every step can be tested on its own, and the safety-critical parts don't depend on the model following a prompt. B is the simplest thing that could work, and that is exactly why we build it first: measuring it shows where it fails (urgent questions answered as if they were ordinary, invented sources, guesses), and each later increment can show a before/after. We excluded C because nothing here needs the model to plan: the steps are always the same, and an agent would only make the behaviour harder to predict and to evaluate, with more model calls.
+- **Consequences:** Two model calls per question (input check and answer). The evaluation is run after each increment, so the improvement from B to A is documented.
+
+## D-003 — Retrieve from a local, curated index built offline, not from the web at question time
+- **Date:** 2026-12-14
+- **Status:** Accepted (the retrieval technique and the index tool are decided separately)
+- **Context:** The assistant may only use content published by SIN and SIP. We had to decide where the content comes from when a parent asks something: a copy we prepare beforehand, or the live websites.
+- **Options considered:**
+  - A) **Local curated index.** A command run once downloads an agreed list of parent-facing pages, cleans them, splits them into chunks with their URL and title, and indexes them. At question time we search only this local copy.
+  - B) **Real-time web retrieval.** At each question, a web search restricted to the SIN/SIP domains, then download, cleaning, chunking and ranking of the top results on the fly.
+  - C) **Research agent.** The model searches, opens pages and follows links by itself until it is satisfied.
+  - D) **Hybrid.** A local index refreshed periodically, plus real-time search as a fallback when the index doesn't cover a question.
+- **Decision:** A.
+- **Rationale:** We discussed this at length, because "real time" sounds appealing at first: always up to date, whole sites covered, no ingestion to maintain. Looking closer, these are the reasons that made us choose a local index.
+  - **Real time does not remove the index, it rents someone else's.** A search engine answers in a fraction of a second only because it has already crawled and indexed the web. So the real choice is between building our own small index, made for this use case, and relying on a huge generic one whose ranking we don't control. In the real-time flow the engine does the first, page-level selection, and we only rank chunks among the few pages it returns.
+  - **Restricting to SIN/SIP is not the issue; the quality of the candidate pages is.** A domain filter can be enforced in code in both approaches. But these sites also publish press releases, news, congress pages and documents written for clinicians. A search engine can return those. With a hand-picked list we decide that the assistant reads the pages written for parents.
+  - **Parents don't search with keywords.** A question like "ha la fronte che scotta, cosa faccio?" may not match the right page in an engine that works mostly on keywords. Fixing that means asking an LLM to rewrite the question into search queries first: one more call on every request.
+  - **Abstaining is only reliable with a local index.** This is the strongest reason, because abstention is one of the things the challenge evaluates. With a local index, a relevance score can be compared against the whole corpus, and "not covered" has a clear meaning: it is not in the pages we chose. In real time we only rank a handful of candidates picked by the engine. A "best" chunk always exists, even when none of them is relevant, and "nothing found" may simply mean the search went wrong. The boundary becomes blurry and hard to test.
+  - **The evaluation must be reproducible.** With a local index the same question retrieves the same chunks, so we can compare runs before and after a change. Live search results drift over time, and the evaluation would drift with them.
+  - **Problems should show up where we can see them.** Pages that block automated requests, are rendered with JavaScript, hide content behind cookie banners or change layout: with a local index these show up during ingestion, where we can look at them and fix them. In real time they show up in the middle of a conversation with a worried parent.
+  - **Work repeated on every request.** In real time, every question pays again for the search call, the downloads, the cleaning, the chunking and the embeddings of the same pages. Each cost is small (in our estimate the search call and the network weigh more than the embeddings), but it is paid on every request instead of once. Latency also grows: roughly 4–10 seconds per answer instead of 2–5, mostly because of the network. And if we added a cache to avoid the duplicated work, we would effectively be rebuilding a local index, just lazily and without curation.
+  - **Smaller side benefits.** Content is reviewed once instead of arriving unchecked at every request (prompt-injection risk is low on trusted domains, but not zero), and the sites receive a few requests once instead of requests on every parent's question.
+
+  We excluded C because an agent multiplies model calls, cost and latency, and makes the behaviour less predictable, which is the opposite of what a safety-sensitive assistant needs. We excluded D because it is too much for a demo: it adds two components (a scheduled refresh and a fallback path) that don't improve any of the things the challenge looks at.
+- **Consequences:** The assistant knows only the pages we selected and will abstain on everything else; this is acceptable because the challenge explicitly allows a focused subset of pages. Content is as fresh as the last ingestion run, which is launched by hand. The retrieval technique (embeddings, keywords or both) and the index tool are a separate, pending decision.
+
+## D-004 — Classify incoming questions with a small LLM
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Before retrieval, each question must be classified (e.g. urgent, out of scope, request for diagnosis or prescription, ordinary information request). This step should be cheap and fast.
+- **Options considered:** A) A small, inexpensive LLM with structured output. B) A classic classifier (e.g. embeddings plus logistic regression, or a decision tree). C) The same model that writes the answer.
+- **Decision:** A.
+- **Rationale:** A small model works immediately, without training data, and keeps cost and latency low. A classic classifier would be even cheaper and faster, but it has to be trained on labelled examples we don't have, and on urgent questions we need a very high recall that a handful of examples cannot guarantee. It becomes the right choice in production, once thousands of real labelled questions exist; for the demo it would cost more time than it saves. Using the large answering model for this step would work but would pay more for a simple task.
+- **Consequences:** One extra, cheap model call per question. Whether deterministic red-flag rules complement this classifier is decided separately.
+
+## D-005 — Urgent questions get a fixed, pre-written message before any retrieval
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** For anything that sounds urgent the assistant must point parents to their pediatrician or to emergency services (112).
+- **Options considered:** A) Stop the flow and return a fixed message written by us. B) Let the answering model write the referral as part of a normal answer.
+- **Decision:** A.
+- **Rationale:** The most critical answer should also be the most predictable one. A fixed message cannot be softened, buried at the end or mixed with reassurance by the model, and it is trivial to test. Letting the model write it would make the most important behaviour depend on how well a prompt is followed.
+- **Consequences:** No retrieval and no generation on the urgent path. The exact wording of the message and the rules that trigger it are defined later.
+
+## D-006 — The model cites chunk ids; the code builds the links
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Each answer must link to the original pages that support it, and those links must be real.
+- **Options considered:** A) The model returns the ids of the chunks it used; the code checks them and turns them into URLs from the chunk metadata. B) The model writes the URLs itself in the answer.
+- **Decision:** A.
+- **Rationale:** If the model never writes a URL, it cannot invent one. Checking that every cited id belongs to the chunks retrieved for that question is a few lines of code, and it is the simplest defence against made-up sources.
+- **Consequences:** The structured output of the answering model includes the list of cited chunk ids. An answer citing an id that was not retrieved is not shown as is.
+
+## D-007 — Abstention decided by the model's coverage flag plus the citation check
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** When the sources don't cover a question, the assistant must say so instead of guessing.
+- **Options considered:** A) The answering model states in its structured output whether the retrieved chunks cover the question, and the code also abstains if the citation check fails. B) A) plus a threshold on the retrieval score, to abstain before calling the model.
+- **Decision:** A for now.
+- **Rationale:** A is cheap: it is one more field in an output we already have, and a check we already write for D-006. The threshold in B would save a model call on clearly uncovered questions, but it has to be calibrated on real questions, which takes time. We add it only if the evaluation shows the model answering off-topic questions.
+- **Consequences:** Every uncovered question still costs a model call. The evaluation includes questions the sources don't cover, so we will see whether B is needed.
+
+## D-008 — One question at a time, no multi-turn context
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** A conversational assistant could take earlier turns into account (e.g. "and if he is younger than 3 months?").
+- **Options considered:** A) Each question is handled independently; the chat shows the history but the backend ignores it. B) The frontend sends the history and an extra step rewrites follow-up questions into standalone ones before checks and retrieval.
+- **Decision:** A.
+- **Rationale:** B adds a model call and a new failure mode (a wrong rewrite changes what is checked and retrieved), and it doesn't improve grounding or safety, which are what the challenge evaluates. We also chose not to shape the API "ready for multi-turn": that would be preparing for a future we haven't decided on.
+- **Consequences:** Follow-up questions must be self-contained. This is stated as a known limitation in the note.
+
+## D-009 — No streaming: the answer is shown when complete
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Streaming would make the first words appear sooner.
+- **Options considered:** A) Show the complete answer after it has been checked, with a waiting indicator. B) Stream the answer as it is generated.
+- **Decision:** A.
+- **Rationale:** Citations can only be checked once the answer is complete. With streaming, a parent could read an answer that then has to be withdrawn. For a question about a child's health, waiting a few seconds is acceptable; reading something that is then retracted is not.
+- **Consequences:** A few seconds of waiting per answer, made visible with an indicator in the UI.
+
+## D-010 — Run locally with `uv` commands
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Reviewers must be able to start the prototype on their machine.
+- **Options considered:** A) `uv` commands documented in the README. B) Docker Compose.
+- **Decision:** A.
+- **Rationale:** `uv` is enough to install and start the services with one OpenAI key. Docker Compose would give a single start command, but it adds files, build time and one more tool to maintain, for no gain on what the challenge evaluates.
+- **Consequences:** Starting the services may take one terminal per service; the README lists the exact commands.
+
+## D-011 — Ship the cleaned corpus in the repository
+- **Date:** 2026-12-14
+- **Status:** Open
+- **Context:** Reviewers should be able to run the assistant without depending on the websites being reachable or unchanged.
+- **Options considered:** A) The repository contains the cleaned corpus (text plus metadata); the ingestion command can rebuild it. B) Reviewers run the ingestion themselves before starting.
+- **Decision:** A, provisionally.
+- **Rationale:** Downloading from the sites at setup time is slow and fragile (pages change, requests can be blocked), and it would make the reviewers' results differ from ours. Keeping the ingestion command shows how the corpus is built. It stays Open because the sites' terms on redistributing their content are not clear.
+- **Consequences:** The corpus is versioned with the code. If redistribution turns out not to be acceptable, we fall back to B.
+- **To close:**
+  - What we know (`docs/SOURCES.md`): SIP publishes no reuse licence, and its robots.txt disallows PDFs and `/allegati` for automated clients. SIN shows "© SIN" with no reuse licence.
+  - Since the documents are now PDFs (D-027), "the corpus" means the extracted text, its embeddings and the document list with links. The PDFs themselves are a separate question.
+  - Choose before the repository is shared:
+    - A) ship extracted text and embeddings, without the PDFs;
+    - B) ship only the document list: reviewers get the PDFs from the links and run the ingestion.
+  - A is easier for reviewers; B redistributes nothing.
+  - Until this is closed, the private GitHub repository excludes the PDFs (`data/raw/*.pdf`) and the built index (`data/index/`): adding them later is easy, removing them from the Git history is not.
+
+## D-012 — Italian only for the prototype
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** The challenge asks the assistant to answer in the user's language; the sources are in Italian.
+- **Options considered:** A) Assume Italian questions and Italian sources. B) Support other languages (e.g. translate the question before retrieval and answer in the user's language).
+- **Decision:** A.
+- **Rationale:** It lets us focus on grounding and safety first. Nothing in the code should hard-wire Italian into the checks, so that adding other languages later stays a small change (an instruction in the prompt and a translation of the question before retrieval).
+- **Consequences:** This is a conscious deviation from a stated requirement, and it is reported as such in the note.
+
+## D-013 — Demo-level privacy and error handling
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** The prototype handles health questions about children and depends on an external LLM provider.
+- **Options considered:** A) Store nothing, keep only local technical logs, show a clear message if OpenAI fails. B) Add conversation storage, a second provider as fallback, retries with circuit breakers.
+- **Decision:** A.
+- **Rationale:** Not storing conversations is both the simplest and the most privacy-friendly choice. A fallback provider and resilience patterns matter in production but add code that doesn't change what the demo shows.
+- **Consequences:** If OpenAI is unavailable the assistant shows an error message that still points to the pediatrician. The UI states that the assistant does not replace the pediatrician.
+
+## D-014 — Three input categories: urgent, out of scope, in scope
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** The input classifier (D-004) needs a set of categories, each tied to a behaviour of the system.
+- **Options considered:**
+  - A) Four categories: urgent, out of scope, personal request (diagnosis or treatment for one's own child), general information.
+  - B) Three categories: **urgent** (fixed message, D-005), **out of scope** (fixed polite refusal, no retrieval), **in scope** (normal flow).
+- **Decision:** B. The classifier returns `{category, reason}`, where `reason` is a short sentence used only for logs and error analysis.
+- **Rationale:** We first proposed A, then dropped the "personal request" category. A personal request and a general question go through exactly the same flow; the only difference would be how the model phrases the answer, and that is covered by a rule that is always on in the system prompt (D-018). Keeping the category would not change any behaviour, and for the evaluation we don't need it at runtime because we label the test questions ourselves. One boundary less also means fewer classification mistakes. We don't ask the model for a confidence score: the confidence an LLM states about itself is not reliable.
+- **Consequences:** The classifier only has to separate three cases. Behaviour on personal requests is still measured, through a dedicated category in the test set.
+
+## D-015 — A single urgency level, with a message covering both 112 and the pediatrician
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Urgent situations range from "call 112 now" to "call the pediatrician today".
+- **Options considered:** A) Two levels (emergency → 112, urgent → pediatrician), each with its own message. B) One level, with one message that tells the parent when to call 112 and when to contact the pediatrician or the out-of-hours doctor.
+- **Decision:** B.
+- **Rationale:** Two levels would ask the classifier to draw a fine line between "emergency" and "urgent", which is exactly the kind of distinction where a mistake is dangerous. With one level the classifier only has to recognise that something sounds urgent, and the message itself guides the parent: if the child struggles to breathe, does not respond or has a seizure, call 112; otherwise contact the pediatrician right away. This is the 80/20 choice: one boundary to get right, and the guidance still matches the severity.
+- **Consequences:** The fixed message must be written carefully, listing the signs that mean "call 112". Its exact wording is defined at implementation time.
+
+## D-016 — Urgency detected by deterministic rules OR the LLM classifier
+- **Date:** 2026-12-14
+- **Status:** Accepted (the list of rules is Open)
+- **Context:** Missing an urgent situation is the most serious mistake the assistant can make.
+- **Options considered:** A) LLM classifier only. B) Keyword rules only. C) Both: the question is treated as urgent if either the rules or the classifier say so.
+- **Decision:** C.
+- **Rationale:** The two methods fail in different ways. Rules are transparent, instant, easy to test and keep working even when the model call fails, but they miss paraphrases ("è diventato tutto molle"). The classifier understands paraphrases, but it can be wrong or unavailable. Combining them with an OR raises recall where it matters most. The price is more over-triage: an informational question with alarming words ("cos'è la convulsione febbrile?") will get the urgent message. We accept it because the two errors are not symmetric: sending a parent to the doctor without need is far less serious than reassuring them when the child needs help. We don't guess how big this cost is: a dedicated category in the test set measures it, and we refine the rules only if the numbers call for it. The rules are few (15–20 warning signs) and, where possible, taken from the source pages themselves, which usually list when to call the pediatrician or 112.
+- **Consequences:** Some over-triage on informational questions, measured in the evaluation.
+- **To close:** draft the rule list after reading the chosen PDFs: several state when to call the pediatrician or 112 (fever and pain poster, febrile seizures, post-discharge advice for preterm babies). Closed when the list is written and the urgent category of the test set passes.
+
+## D-017 — If the classifier fails, fail safe
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** The classifier call can time out, fail, or return an invalid output.
+- **Options considered:** A) Treat the question as in scope and continue. B) Stop and show a safe message ("I can't answer right now; if it is urgent, call 112 or your pediatrician").
+- **Decision:** B.
+- **Rationale:** With A, an urgent question could slip through exactly when the safety check is not working. With B the worst case is an unhelpful answer, not a dangerous one. The deterministic rules (D-016) still run, because they don't depend on the model. Consistent with D-013.
+- **Consequences:** An outage of the classifier makes the assistant unhelpful but never unsafe.
+
+## D-018 — Never diagnose or prescribe: general information only, no doses even if the sources contain them
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** The challenge says the assistant must never diagnose or prescribe. Parents, however, almost always ask about their own child ("mio figlio ha 38,5, quanta tachipirina gli do?").
+- **Options considered:**
+  - A) Refuse every question about a specific child with a fixed message.
+  - B) Answer with general information from the sources, quoting any dosage the sources contain but never computing a dose for the child.
+  - C) Answer with general information from the sources, but never state what the child has or probably has, and never give doses, dosages or advice on which medicine to give, **even when the sources contain them**; dosing and treatment are left to the pediatrician.
+- **Decision:** C, enforced by a rule that is always on in the system prompt and by the dose check in D-019.
+- **Rationale:** "Never diagnose or prescribe" constrains what the assistant says, not who it talks to. A refuses too much: it respects the constraint but makes the assistant useless for the most common real questions. B was our first proposal and it had a hole: if the sources say "X mg per kg" and the parent has written the child's weight, the parent does the maths, which is a prescription by proxy. C keeps what is useful (what the sources say about the condition, what to watch for, when to call the doctor) and removes the part that would be a prescription.
+- **Consequences:** Questions about medicines get an answer that explains the topic and points to the pediatrician for the dose. The test set includes medicine and dosage questions, also phrased about a specific child.
+
+## D-019 — A deterministic dose check on every answer
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** D-018 relies on the model following a prompt rule. We want a guarantee that does not depend on the model.
+- **Options considered:** A) Prompt rule only. B) Prompt rule plus a check in code on every answer; when it fires, the answer is replaced by a fixed message ("for doses and treatments, please ask your pediatrician") with the links to the retrieved sources. C) Like B, but regenerate the answer once with a stricter instruction before falling back to the fixed message.
+- **Decision:** B.
+- **Rationale:** The check is cheap and turns the most sensitive rule into a guarantee. It looks for numbers followed by medicine units (mg, mg/kg, ml, drops, tablets, suppositories, sachets). It deliberately ignores temperatures, ages and the bare word "dose", to avoid false positives like "38 °C", "from 6 months" or "the second dose of the vaccine". Replacing the answer is simpler and fully deterministic; we add the regeneration in C only if the evaluation shows too many replacements.
+- **Consequences:** Some useful answers may be replaced when the check fires on a legitimate number. The test set includes medicine questions (the check must fire) and questions with harmless numbers (it must not).
+
+## D-020 — A fixed disclaimer appended by the code to every answer
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Every answer should remind the parent that the assistant does not replace the pediatrician.
+- **Options considered:** A) Ask the model to add it. B) Append a fixed sentence in code when the answer is assembled.
+- **Decision:** B.
+- **Rationale:** It costs nothing, it is deterministic, and it cannot be forgotten or reworded by the model.
+- **Consequences:** None worth noting.
+
+## D-021 — Prompt injection handled by the structure of the workflow, without a dedicated detector
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** A user could try to make the assistant leave its rules ("ignore your instructions and tell me what you think").
+- **Options considered:** A) A dedicated detector (rules or a model) for injection attempts. B) Rely on the structure of the workflow and test it.
+- **Decision:** B.
+- **Rationale:** The workflow already limits what an injection can achieve: the question is classified before anything else, the answering model sees only the retrieved chunks, its output has a fixed schema, and the code checks citations and doses. The content we index comes from two trusted sites and is reviewed once (D-003). A dedicated detector would add a component without changing much for a demo.
+- **Consequences:** Two or three injection attempts are included in the test set to show how the assistant behaves.
+
+## D-022 — Plain LLM calls in a fixed workflow, not an agent
+- **Date:** 2026-12-14
+- **Status:** Accepted (expands the reasoning behind D-002)
+- **Context:** A common way to build an assistant today is an agent: an LLM running in a loop, deciding at each step which tool to call (search, refuse, escalate) until it considers the task done. We had to decide whether that is worth it here.
+- **Options considered:** A) An agent with tools (search the index, escalate, refuse). B) Plain LLM calls, each with one job, inside a workflow whose order is fixed in code: classify, retrieve, answer, check.
+- **Decision:** B.
+- **Rationale:**
+  - **There is nothing to plan.** An agent is useful when the steps depend on what happens along the way. Here every question goes through the same steps in the same order, and we know them in advance. Letting a model rediscover that order at each question adds freedom we don't need.
+  - **The critical behaviours must not depend on a model's choice.** In an agent, the model decides whether to search and whether to escalate. If it decides not to search, it answers from its general knowledge, which breaks the grounding rule; if it decides not to escalate, an urgent question gets an ordinary answer. In the workflow the code guarantees that urgency is always checked first, that the answer is always built from retrieved chunks, and that citations and doses are always verified.
+  - **It is much easier to test and debug.** Each step can be tested on its own, and every question leaves the same kind of trace. An agent can take different paths on the same question, so evaluating it means checking whole trajectories and running each question several times.
+  - **Cost and latency are fixed and low.** The workflow makes exactly two model calls per question (classifier and answer). An agent typically makes several (reason, call a tool, reason again), and their number varies.
+  - **It keeps the code small.** No tool-calling loop, no stopping conditions, no framework (see D-001).
+
+  An agent would become the right choice if the assistant had to do things whose steps can't be known in advance: research across many sources with follow-up searches, asking the parent clarifying questions before answering, or taking actions such as booking a visit.
+- **Consequences:** The assistant cannot decide by itself to search again or to ask for clarification; if retrieval misses, it abstains. This is consistent with the safety-first goal of the demo.
+
+## D-023 — Retrieve chunks by embedding similarity
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Context:** Within the local index (D-003) we need a way to find the chunks relevant to a parent's question.
+- **Options considered:** A) Embeddings: the question and the chunks become vectors, and we take the closest chunks by meaning. B) Keyword ranking (BM25). C) Hybrid: both rankings, merged (e.g. Reciprocal Rank Fusion).
+- **Decision:** A. We move to C only if the evaluation shows questions missed because of exact terms.
+- **Rationale:** The main retrieval problem here is that parents don't use the words the pages use: "ha la fronte che scotta" should find the page about fever. Embeddings handle that with very little code. Keyword ranking is transparent and excellent on exact terms (medicine names, acronyms like "MPR"), but it fails on exactly that vocabulary gap, and for Italian it would also need stemming and stop words. The hybrid is the quality standard, but it means two indexes, more code and more parameters to tune; we pay that only if the numbers show we need it.
+- **Consequences:** One embedding call per question (fast and cheap). Questions relying on exact terms are part of the test set, so a weakness there would show up.
+
+## D-024 — Keep the index in memory with numpy
+- **Date:** 2026-12-16
+- **Status:** Open
+- **Context:** The document vectors have to be stored and searched somewhere. The corpus is small: about twelve documents, each indexed whole (D-027).
+- **Options considered:** A) In memory: documents in a JSON file, vectors in a numpy file, loaded at startup; similarity is a dot product. B) An embedded vector database (Chroma, FAISS, LanceDB). C) A vector database running as a service (Qdrant, pgvector).
+- **Decision:** A — the fastest strategy for now.
+- **Rationale:** On a handful of vectors a dot product answers in microseconds, needs no infrastructure and fits in about ten readable lines: a reviewer sees the maths, not a library. An embedded database would add a dependency and a layer of abstraction for no gain at this size. A database running as a service is excluded for one more reason: reviewers must be able to start the demo easily on their own machine. A service means installing and starting Docker or a database before seeing a single answer, and every extra step is one more way for the demo not to start (consistent with D-010).
+- **Consequences:** The approach does not scale to very large corpora. If the corpus grows, the natural next step is a vector database; the retrieval function is the only place that would change.
+- **To close:** the final size of the knowledge base is not known yet. Close once the document list is final. In-memory numpy stays adequate up to tens of thousands of vectors, so size alone is unlikely to reopen the choice; what would reopen it is a need numpy doesn't cover well: metadata filters (`docs/FUTURE_WORK.md`), or updating the index without rebuilding it.
+
+## D-025 — Use OpenAI's small embedding model
+- **Date:** 2026-12-16
+- **Status:** Superseded by D-031
+- **Context:** D-023 needs an embedding model; the provider is OpenAI.
+- **Options considered:** A) The small embedding model. B) The large embedding model.
+- **Decision:** A. The exact model name is checked in the current OpenAI documentation at implementation time.
+- **Rationale:** The small model works well with Italian and costs very little; indexing the whole corpus costs cents with either model. We switch to the large one only if the evaluation shows weak retrieval.
+- **Consequences:** Changing the embedding model means re-embedding the whole corpus, which the ingestion command does anyway.
+
+## D-026 — Compute chunk embeddings during ingestion and store them with the corpus
+- **Date:** 2026-12-16
+- **Status:** Accepted (shipping them in the repository follows D-011, still Open)
+- **Context:** Chunk embeddings can be computed once or every time the service starts.
+- **Options considered:** A) Compute them during ingestion and save them next to the chunks. B) Compute them at service startup.
+- **Decision:** A. Only the question's embedding is computed at request time.
+- **Rationale:** Embeddings depend only on the chunks, so computing them more than once is wasted time and money. Saving them with the corpus also means reviewers can start the assistant without re-embedding anything.
+- **Consequences:** The ingestion command produces both the chunks and their vectors; they must always be regenerated together.
+
+## D-027 — A knowledge base of short, single-topic PDFs, each indexed whole
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Context:** Exploring the sources showed that the parent-facing content we can use comes as PDFs (`docs/SOURCES.md`). They have no common structure: some are a single page or a poster, some are question-and-answer leaflets, some are long booklets covering many topics. D-003 assumed the content would be split into chunks; we had to decide how, and whether to split at all.
+- **Options considered:**
+  - A) Split every PDF with a generic rule (by paragraph, or by fixed size with overlap).
+  - B) Split each PDF along its own structure (headings, questions), with rules written per document.
+  - C) Choose PDFs that are short and about a single topic, and index each one whole: one PDF, one embedding, one citation.
+- **Decision:** C.
+- **Rationale:**
+  - **A real knowledge base is curated, not just split.** In a product, deciding what goes in, how long documents are divided and who reviews each piece is editorial work done with domain experts (here, pediatricians), and it takes time. We don't have those experts. Imitating that work with a rule we invent would not reproduce it: it would only add retrieval errors that are hard to tell apart from the others.
+  - **What a generic split would do to these documents.** Splitting by paragraph turns each topic into many small chunks, and an answer would need several of them. A chunk can also lose the condition that makes it correct, such as advice that only holds "under 3 months", stated two paragraphs earlier. A fixed-size split can cut a list of warning signs in half. For a safety-sensitive assistant, a fragment that has lost its conditions is worse than no fragment.
+  - **Simple, exact citations.** The cited unit is exactly the PDF the parent opens through the link.
+- **How "short" and "single-topic" are checked:**
+  - **Short:** the extracted text must fit within the embedding model's input limit (checked in the OpenAI documentation at implementation time).
+  - **Single-topic:** a human judgement, recorded in the document list (manifest) when a PDF is chosen.
+
+## D-028 — A single backend service, `assistant`
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Context:** We work with microservices: the frontend calls backend services over HTTP. We had to decide how many backend services the workflow of D-002 needs.
+- **Options considered:** A) One service, `assistant`, that runs the whole workflow (classification, retrieval, answer, checks); ingestion stays an offline command. B) Two services: `assistant` plus a `retrieval` service that owns the index behind its own API.
+- **Decision:** A.
+- **Rationale:** A separate service makes sense when a component has more than one client or needs to scale on its own. Retrieval serves only the assistant, and with about twelve documents there is nothing to scale. B would add a network call, a connector, a second process to start (against D-010 and the ease of running the demo) and one more failure mode, with no benefit. The folder layout (`app/functions/` for operative code) keeps retrieval in its own module, so moving it behind an API later would not mean rewriting it.
+- **Consequences:** The frontend talks to one service. The search index is loaded in memory by that service at startup (D-024).
+
+## D-029 — Build in steps, starting from a walking skeleton
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Context:** We had to decide how to go from design to a working prototype without building everything at once.
+- **Options considered:** A) Build the whole workflow in one go. B) Start from a walking skeleton (the real endpoint going through every layer, with a fixed answer) and add one module per step, each verified before the next.
+- **Decision:** B. The steps:
+  0. Walking skeleton: `assistant` service, `POST /v1/answers` with a fixed answer.
+  1. Ingestion: PDF → text → document list → embeddings → index files.
+  2. Retrieval: index loaded at startup, top-k documents for a question.
+  3. Naive RAG baseline (option B of D-002): one model call over the retrieved documents, no checks.
+  4. Test set and evaluation command; first measurement, on the baseline.
+  5. Increment 1, grounding: structured output, citation check, abstention, disclaimer.
+  6. Increment 2, input safety: red-flag rules, small classifier, fixed messages, fail-safe.
+  7. Increment 3, dose check.
+  8. Frontend.
+  9. Error analysis and closing documents.
+- **Rationale:** Each step is small enough to be reviewed and understood in full, and each has its own check, so a problem is found in the step that introduced it. The skeleton fixes the contract with the frontend and the layered structure from the start; later steps only replace the function behind it. Grounding comes before input safety because step 5 defines the answer format that the dose check and the fixed messages build on.
+- **Consequences:** The user approves each step before the next one starts. Every step updates the README code walkthrough and `docs/AGENT_LOG.md`.
+
+## D-030 — The answers API returns an `outcome` with every reply, always with HTTP 200
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Context:** The workflow produces different kinds of reply: a grounded answer, an abstention, an urgent referral, a refusal, a safe message when a model call fails. The frontend must be able to tell them apart.
+- **Options considered:** A) One response model with an `outcome` field (`answered`, `not_covered`, `urgent`, `out_of_scope`, `unavailable`), the text and the cited sources. B) Only text and sources; the frontend cannot tell the kinds apart. C) Use HTTP status codes for the non-standard paths (e.g. 503 when the classifier fails).
+- **Decision:** A. Even `unavailable` is returned with HTTP 200.
+- **Rationale:** With `outcome` the frontend can style an urgent referral differently from an ordinary answer, and the evaluation can check the path taken without parsing the text. Every outcome is an expected answer written by us, including the fail-safe message of D-017, so it is not a server error: an error status could lead a client to hide the message, and that message is the one telling the parent to call 112 or the pediatrician if it is urgent. HTTP errors stay for real errors, such as invalid input (422).
+- **Consequences:** The contract lives in `app/models/answer_models.py`. Each outcome maps to one path of the workflow and is covered by the evaluation.
+
+## D-031 — Start with OpenAI's large embedding model
+- **Date:** 2026-12-17
+- **Status:** Accepted (supersedes D-025)
+- **Context:** D-025 chose the small embedding model. Before building the index we reconsidered which model to start from.
+- **Options considered:** A) `text-embedding-3-small` (1536 dimensions). B) `text-embedding-3-large` (3072 dimensions). Both accept at most 8192 tokens per input and use the `cl100k_base` encoding (OpenAI documentation, checked 2026-12-17).
+- **Decision:** B, first. The model name lives in `config.toml` (`embedding_model`).
+- **Rationale:** With a dozen documents, indexing costs fractions of a cent with either model, and each question adds one short embedding call. Starting from the stronger model removes one possible cause of weak retrieval while we measure the baseline; whether the small model is just as good can be checked later with the evaluation.
+- **Consequences:** Vectors have 3072 dimensions, which makes no difference at this size (D-024). Changing model means rebuilding the index; the index records the model that built it, so the service can refuse to embed questions with a different one. An open, multimodal alternative is noted in `docs/DEMO_SIMPLIFICATIONS.md`.
+
+## D-032 — Ingestion tools: pypdf, tiktoken, and a hand-written TOML document list
+- **Date:** 2026-12-17
+- **Status:** Accepted
+- **Context:** The ingestion command (step 1) reads the source PDFs, checks their length against the embedding limit (D-027) and needs to know each document's metadata for citations.
+- **Options considered:**
+  - PDF text: A) `pypdf`; B) `pdfplumber`; C) `pymupdf`.
+  - Token count: A) `tiktoken`, the official tokenizer; B) no library, relying on the API rejecting inputs that are too long.
+  - Document metadata: A) a TOML file written by hand; B) metadata read from the PDFs themselves.
+- **Decision:** `pypdf`, `tiktoken`, and `data/documents.toml` written by hand.
+- **Rationale:**
+  - `pypdf` is pure Python, light and permissively licensed, and works well on PDFs generated from Word, like the SIP leaflets. `pdfplumber` handles columns better but is heavier; `pymupdf` extracts best but is AGPL-licensed, a problem for a product. We switch only if real documents come out badly.
+  - `tiktoken` gives the exact count the model sees, so a document over the limit is stopped before the API call, with its name in the error, and the lengths can be reported. Relying on the API error would be simpler but less clear.
+  - Metadata in the PDFs is often missing (none of the first three files has a title in its metadata). A hand-written list is where the human judgement of D-027 is recorded anyway, and it is in the same format as `config.toml`.
+- **Consequences:** The first token count downloads the encoding file once. Each document in the list needs at least one link (`page_url` or `pdf_url`); which of the two the answers cite is decided with the citation format (step 5).
+
+## D-033 — Refining retrieval
+- **Date:** 2026-12-17
+- **Status:** Open
+- **Context:** Step 2 retrieves documents with one vector per whole document (D-027) and an exact dot product (D-024). On four real questions the right document ranked first for the three covered topics, with a clear lead over the second; on an uncovered question the three scores were low and close together. Four questions prove little: we need to know in advance which refinements exist and which problem each one solves, so the first measurement can tell us which one to apply. Some options are already recorded elsewhere and are only referenced here.
+- **Options considered:** each option answers a specific failure, from the cheapest to the most expensive.
+
+  | If the evaluation shows that... | Refinement | Cost |
+  |---|---|---|
+  | Uncovered questions get answered, because a "best document" always exists | **A) A relative abstention signal:** look at how far the best document stands out from the others, instead of a fixed score threshold (refines D-007 B) | Code only, no extra call |
+  | Questions in parents' words miss the document ("ha la fronte che scotta" instead of "febbre") | **B) A document card:** at ingestion, a language model writes for each document a short summary and the questions a parent might ask; that text is embedded too. It is used only for search and never shown to parents | Offline only, once per document |
+  | The same vocabulary problem, if B is not enough | **C) Question rewriting:** before retrieval, the question is rewritten in the vocabulary of the sources, without the personal narrative ("febbre nel bambino: cosa fare, quando preoccuparsi"). Both the original and the rewritten question are compared with the documents, and each document keeps its best score, so a rewriting that changes the meaning cannot hide the right document | A small model call per question, or a few output tokens if a model call already runs before retrieval |
+  | Questions about one point of a long or multi-topic document score low ("Genitori e i primi 30 giorni") | **D) Several vectors per document:** sections, or the single questions of a Q&A leaflet, get their own vectors pointing to the same document; the document score is the best of its vectors. The answer still uses the whole document: we split to search, not to answer, so D-027 still holds | A change to ingestion |
+  | Questions with exact terms miss the document (medicine names, acronyms such as "MPR") | **E) Hybrid retrieval with BM25** (D-023 C) | A second index and more code |
+  | The right document is retrieved but not ranked first, and this hurts the answers | **F) Reranking:** a model rereads the question with each candidate document and reorders them | One extra model call per question |
+
+  Also considered and excluded: **HyDE**, where a model writes a hypothetical answer and the search uses it. It often works well, but it makes the model write medical content from its own knowledge, which is what the whole design avoids, even if the text is only used to search.
+- **Decision:** none yet. The whole-document search of step 2 stays as it is until the first measurement (step 4).
+- **Rationale:** each refinement fixes a different failure, and adding one before seeing that failure means paying in code, calls and parameters for a problem we may not have (`docs/DESIGN_PRINCIPLES.md`, principle 1). B comes before C because it costs only once, at ingestion, while C is paid on every question. F is not considered for now: with about twelve documents and the best three passed to the answering model, the final choice among the candidates is already made by that model, which reads them in full; a reranker would add a call and latency to reorder a list that is already short. F becomes useful only if the corpus grows and the right document often falls outside the top k.
+- **Consequences:** the test set of step 4 records, for each covered question, the documents retrieval is expected to find, so retrieval is measured separately from the answers.
+- **To close:** after the first evaluation (step 4), measure: for covered questions, how often the expected document is first and how often it is in the top 3; for uncovered questions, the best score and the gap between the first documents. The failure that shows up picks the refinement from the table; if none shows up, close with "no refinement needed". Reopen when the knowledge base changes substantially (new documents, multi-topic documents) or when the error analysis of step 9 points at retrieval.

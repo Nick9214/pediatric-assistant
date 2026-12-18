@@ -1,0 +1,26 @@
+[project]
+name = "palm-pediatric-assistant"
+version = "0.1.0"
+description = "Prototype assistant answering parents' questions from SIN and SIP content only."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.168.1",
+    "numpy>=2.5.5",
+    "openai>=3.72.0",
+    "pydantic>=2.14.4",
+    "pypdf>=7.4.0",
+    "tiktoken>=0.14.0",
+    "uvicorn>=0.58.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The `app` package lives at the repository root and is not installed: make it importable.
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=9.2.0",
+]
