@@ -11,11 +11,15 @@ import numpy as np
 from openai import OpenAI, OpenAIError
 
 from app.core.config import AssistantSettings
-from app.functions.answering.answer_sources import build_sources_for_documents
-from app.functions.answering.baseline_answer import generate_baseline_answer
+from app.functions.answering.answer_assembly import (
+    build_abstention_response,
+    build_grounded_response,
+    validate_answer_citations,
+)
+from app.functions.answering.grounded_answer import generate_grounded_answer
 from app.functions.answering.unavailable_answer import build_unavailable_answer
 from app.functions.retrieval.document_search import retrieve_documents_for_question
-from app.models import AnswerRequest, AnswerResponse, DocumentIndex, Outcome
+from app.models import AnswerRequest, AnswerResponse, DocumentIndex
 
 logger = logging.getLogger(__name__)
 
@@ -51,11 +55,16 @@ class AnswersTask:
     def answer_parent_question(self, request: AnswerRequest) -> AnswerResponse:
         """Answer one question.
 
-        Step 3, naive RAG baseline (D-002 B): retrieve the closest documents, let the
-        model answer from them with one call, and cite every retrieved document.
-        Nothing checks the answer yet, and the outcome is always ANSWERED unless a
-        model call fails: the baseline has no way to abstain or to flag urgency in
-        code. The evaluation of step 4 measures exactly these limits.
+        Step 5, grounding (D-002 A, D-006, D-007): retrieve the closest documents; the
+        model answers from them as structured output, stating whether they cover the
+        question and which ones it used; the code checks the cited ids against the
+        retrieved documents and builds the answer, with the disclaimer (D-020).
+        - covered or partially covered, valid citations: ANSWERED, citing only the
+          documents the model used (D-039);
+        - not covered: NOT_COVERED with the model's text and no sources;
+        - citations that fail the check: NOT_COVERED with a fixed text.
+        Urgency is not checked in code yet (step 6): the prompt asks the model to
+        open with 112 or the pediatrician.
 
         Args:
             request: The parent's question.
@@ -85,7 +94,7 @@ class AnswersTask:
                 "Retrieved documents: %s",
                 ", ".join(f"{item.document.id} ({item.score:.3f})" for item in retrieved_documents),
             )
-            answer_text = generate_baseline_answer(
+            grounded_answer = generate_grounded_answer(
                 self.client, self.settings.answer_model, request.question, retrieved_documents
             )
         except OpenAIError as error:
@@ -93,12 +102,15 @@ class AnswersTask:
             logger.error("OpenAI call failed: %s", type(error).__name__)
             return build_unavailable_answer()
 
-        return AnswerResponse(
-            outcome=Outcome.ANSWERED,
-            text=answer_text,
-            # The baseline cannot tell which documents the model used, so it cites
-            # all the retrieved ones. Step 5 cites only those the model names.
-            sources=build_sources_for_documents(
-                [item.document for item in retrieved_documents]
-            ),
+        # Coverage, ids and language code carry no personal data.
+        logger.info(
+            "Model answer: coverage %s, cited %s, language %s",
+            grounded_answer.coverage,
+            grounded_answer.used_document_ids,
+            grounded_answer.language,
         )
+        cited_documents = validate_answer_citations(grounded_answer, retrieved_documents)
+        if cited_documents is None:
+            logger.warning("Citation check failed: answer replaced by the fixed abstention")
+            return build_abstention_response(grounded_answer.language)
+        return build_grounded_response(grounded_answer, cited_documents)

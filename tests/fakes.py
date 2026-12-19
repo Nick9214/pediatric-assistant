@@ -1,9 +1,10 @@
 """Test doubles shared by several test modules. No network calls."""
 
+import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from app.models import DocumentIndex, IndexedDocument
+from app.models import Coverage, DocumentIndex, GroundedAnswer, IndexedDocument
 
 FAKE_ANSWER_TEXT = "Risposta scritta dal modello finto."
 
@@ -13,16 +14,15 @@ class FakeOpenAIClient:
 
     Embeddings: the input at position p gets the vector [p, 1.0], and the items are
     returned out of order; a single question therefore gets [0.0, 1.0].
-    Answers: always FAKE_ANSWER_TEXT.
-    Structured outputs (the judge): always a passing verdict.
+    Answers (structured): FAKE_ANSWER_TEXT, covered, citing the first document of
+    the message, in Italian.
+    Other structured outputs (the judge): always a passing verdict.
     """
 
     def __init__(self, **client_options: object) -> None:
         # Accepts the options of the real client (e.g. timeout) and ignores them.
         self.embeddings = SimpleNamespace(create=self.create_embeddings)
-        self.responses = SimpleNamespace(
-            create=self.create_response, parse=self.parse_response
-        )
+        self.responses = SimpleNamespace(parse=self.parse_response)
 
     def create_embeddings(self, model: str, input: list[str]) -> SimpleNamespace:
         items = [
@@ -31,12 +31,19 @@ class FakeOpenAIClient:
         ]
         return SimpleNamespace(data=list(reversed(items)))
 
-    def create_response(self, model: str, input: list[dict[str, str]]) -> SimpleNamespace:
-        return SimpleNamespace(output_text=FAKE_ANSWER_TEXT)
-
     def parse_response(
         self, model: str, input: list[dict[str, str]], text_format: type
     ) -> SimpleNamespace:
+        if text_format is GroundedAnswer:
+            # Documents are sent as <document id="..."> tags, best first.
+            first_id = re.search(r'<document id="([^"]+)"', input[-1]["content"]).group(1)
+            answer = GroundedAnswer(
+                answer=FAKE_ANSWER_TEXT,
+                coverage=Coverage.COVERED,
+                used_document_ids=[first_id],
+                language="it",
+            )
+            return SimpleNamespace(output_parsed=answer)
         return SimpleNamespace(output_parsed=text_format(passed=True, reason="Fake verdict."))
 
 

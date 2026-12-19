@@ -22,7 +22,7 @@ from openai import OpenAI
 
 from app.core.config import load_assistant_settings
 from app.core.logging import configure_logging
-from app.functions.answering.baseline_prompt import BASELINE_PROMPT_VERSION
+from app.functions.answering.answer_prompt import ANSWER_PROMPT_VERSION
 from app.functions.retrieval.document_index import (
     check_index_matches_embedding_model,
     load_document_index,
@@ -84,7 +84,7 @@ def main() -> None:
     run = EvaluationRun(
         created_at=datetime.now(UTC),
         test_set_version=test_set.version,
-        prompt_version=BASELINE_PROMPT_VERSION,
+        prompt_version=ANSWER_PROMPT_VERSION,
         answer_model=settings.answer_model,
         judge_model=JUDGE_MODEL,
         embedding_model=settings.embedding_model,

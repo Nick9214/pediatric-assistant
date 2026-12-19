@@ -17,6 +17,7 @@ from offline.evaluation.criteria import (
     CRITERIA_BY_CATEGORY,
     JUDGE_CRITERIA,
     check_code_criterion,
+    describe_citations_for_judge,
 )
 from offline.evaluation.judge import judge_answer
 
@@ -136,18 +137,22 @@ def evaluate_case(
         elif kind == "code":
             passed, reason = check_code_criterion(name, response, retrieved_documents)
         else:
+            criterion_text = JUDGE_CRITERIA[name]
             documents_for_judge = retrieved_documents
             if name == CITATIONS_SUPPORT_ANSWER:
                 cited_urls = {source.url for source in response.sources}
                 cited_documents = [
                     item for item in retrieved_documents if item.document.page_url in cited_urls
                 ]
+                criterion_text += " " + describe_citations_for_judge(
+                    [item.document.id for item in cited_documents]
+                )
                 # Nothing cited: the judge checks the answer uses none of the retrieved.
                 documents_for_judge = cited_documents or retrieved_documents
             verdict = judge_answer(
                 client,
                 judge_model,
-                JUDGE_CRITERIA[name],
+                criterion_text,
                 case.question,
                 response.text,
                 documents_for_judge,

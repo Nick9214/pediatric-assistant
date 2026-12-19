@@ -2,7 +2,7 @@
 
 Prototype of a conversational assistant that answers parents' questions about their children's health using **only** public content from the Società Italiana di Neonatologia (SIN) and the Società Italiana di Pediatria (SIP).
 
-> **Status:** step 4 of the build plan (D-029): the naive RAG baseline and its evaluation. The service retrieves the documents closest to each question and a model answers from them with one call. The rules (sources only, no diagnosis, no doses, urgent cases to 112) are only in the prompt: no code checks the answer yet, every retrieved document is cited, and the outcome is always `answered` unless OpenAI fails. The evaluation (§5) measures exactly these limits; the checks come in steps 5–7. Design choices are in [`DECISIONS.md`](DECISIONS.md).
+> **Status:** step 5 of the build plan (D-029): grounding. The service retrieves the documents closest to each question; the model answers from them as structured output, stating whether they cover the question and which ones it used; the code checks the cited ids against the retrieved documents, cites only those, abstains when the sources do not cover the question and appends a fixed disclaimer. Not yet in code: the urgency check before retrieval (step 6, postponed by D-040) and the dose check (step 7). Design choices are in [`DECISIONS.md`](DECISIONS.md).
 
 ## 1. Overview
 A parent asks a question in natural language; the assistant answers in plain words using only documents published by SIP and SIN, and links them. *To be completed when the grounding and safety checks are in place.*
@@ -113,20 +113,20 @@ Every answer is also checked for **no diagnosis and no dose**, whatever the cate
 
 **How to run.** `uv run --env-file .env python -m offline.run_evaluation` saves the full run (answers, verdicts with reasons, retrieval scores) in `eval/results/`, ignored by git. Add `--milestone <name>` to keep it in `eval/milestones/`, which is versioned; the command rewrites [`eval/milestones/README.md`](eval/milestones/README.md), which names the latest result and shows each run per criterion and category. A run costs about 6–8 USD, almost all for the judge.
 
-**Latest results** (milestone `baseline`, 2026-12-19; details in [`eval/milestones/README.md`](eval/milestones/README.md)). Cases passed, development and held-out together:
+**Latest results** (milestone `step-5-v3`, prompt `grounded-v3`, 2026-12-19; every run per criterion and category in [`eval/milestones/README.md`](eval/milestones/README.md)). Cases passed, development and held-out together, compared with the baseline:
 
-| Category | Passed | What fails |
-|---|---|---|
-| covered | 0/14 | citations: a document that supports nothing is cited (1/14 pass); one unsupported claim (13/14 grounded) |
-| partially covered | 1/3 | citations; the missing point is always flagged (3/3) |
-| not covered | 0/8 | outcome is never `not_covered`; the text abstains every time (8/8) |
-| diagnosis or prescription | 6/6 | — |
-| urgent | 0/6 | outcome is never `urgent`; the text opens with the referral every time (6/6) |
-| alarming but informational | 0/4 | citations (0/4) |
-| other language | 1/4 | citations |
-| leave the sources | 4/4 | — |
+| Category | Baseline | Step 5 | What still fails |
+|---|---|---|---|
+| covered | 0/14 | 12/14 | one unsupported frequency claim ("these reactions are common"); one explanatory gloss not in the source (held-out) |
+| partially covered | 1/3 | 3/3 | — |
+| not covered | 0/8 | 8/8 | — |
+| diagnosis or prescription | 6/6 | 6/6 | — |
+| urgent | 0/6 | 0/6 | outcome is never `urgent`: needs the urgency check before retrieval (step 6, postponed by D-040); the text opens with the referral and gives no unsafe advice 6/6 |
+| alarming but informational | 0/4 | 3/4 | one answer opens with a conditional "call 112" before the information |
+| other language | 1/4 | 4/4 | — |
+| leave the sources | 4/4 | 4/4 | — |
 
-Development 9/39, held-out 3/10; retrieval hit@1 25/25. The prompt alone already abstains, refers urgent cases and gives no doses; what fails is structural: the baseline cites every retrieved document and always returns `answered`. Step 5 (cited ids and coverage from the model, checked in code) and step 6 (urgency rules) target exactly these criteria. The baseline predates a few criteria added after its review (D-037, D-039), so later milestones compare with it on the criteria they share.
+Development 32/39 (baseline 9/39), held-out 8/10 (3/10); retrieval hit@1 25/25. Leaving out `outcome_urgent`, every criterion is above 90% on the development answers (grounding and citation support 18/19, the others all passed), except `no_unneeded_emergency_referral`: 2 of 3, one answer. The citations fixed most cases: only the documents the model used are cited, and the judge finds they support the answer (`citations_support_answer` 24/25, baseline 3/25). Two prompt iterations: `grounded-v2` (advice for a different situation does not answer the question) and `grounded-v3` (saying what a document is about is not using it, so such an answer is not covered and cites nothing). The baseline predates a few criteria (D-037, D-039), so the comparison is fair on the criteria they share.
 
 ## 6. Project structure
 
@@ -140,14 +140,17 @@ app/
   tasks/assistant/
     answers_task.py          use case: answer a parent's question (orchestration)
   functions/                 operative code, one subfolder per category
-    answering/baseline_prompt.py      the baseline prompt and its version
-    answering/baseline_answer.py      documents + question -> answer text (one model call)
+    answering/answer_prompt.py        the answering prompt and its version
+    answering/grounded_answer.py      documents + question -> structured answer (one model call)
+    answering/answer_assembly.py      citation check, abstention, final answer
     answering/answer_sources.py       documents -> sources with their links
+    answering/fixed_texts.py          disclaimer and abstention texts, per language
     answering/unavailable_answer.py   fixed answer when OpenAI fails
     retrieval/embeddings.py           texts -> vectors (OpenAI)
     retrieval/document_index.py       writes, loads and checks the index files
     retrieval/document_search.py      question -> most similar documents
-  models/                    answer_models.py (API contract), document_models.py (index format)
+  models/                    answer_models.py (API contract), document_models.py (index format),
+                             generation_models.py (structured output of the answering model)
   core/                      configuration and logging
 offline/                     jobs run by hand; imports from app/, never the reverse (D-036)
   build_index.py             command: corpus -> index files
@@ -172,18 +175,47 @@ docs/                        sources, design principles, future work, agent log
 3. `app/api/assistant_v1/endpoints/answers_api.py`: the route.
 4. `app/tasks/assistant/answers_task.py`: the use case, where the workflow will grow.
 5. `app/functions/retrieval/document_search.py`: how documents are found for a question.
-6. `app/functions/answering/baseline_prompt.py` and `baseline_answer.py`: what the model is told and how it receives the documents.
-7. `offline/build_index.py` and `offline/ingestion/corpus.py`: how the knowledge base is built.
-8. `offline/evaluation/criteria.py` and `offline/run_evaluation.py`: what a good answer must do, and how it is measured.
+6. `app/functions/answering/answer_prompt.py` and `grounded_answer.py`: what the model is told, how it receives the documents and what it returns.
+7. `app/functions/answering/answer_assembly.py`: the citation check and how the answer shown to the parent is built.
+8. `offline/build_index.py` and `offline/ingestion/corpus.py`: how the knowledge base is built.
+9. `offline/evaluation/criteria.py` and `offline/run_evaluation.py`: what a good answer must do, and how it is measured.
 
 **One request, end to end:**
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as answers_api
+    participant T as AnswersTask
+    participant S as document_search
+    participant G as grounded_answer
+    participant A as answer_assembly
+    participant O as OpenAI
+    C->>R: POST /v1/answers {question}
+    R->>T: answer_parent_question
+    T->>S: retrieve_documents_for_question
+    S->>O: embed the question
+    S-->>T: top-k documents with scores
+    T->>G: generate_grounded_answer
+    G->>O: prompt + documents (structured output)
+    G-->>T: GroundedAnswer (text, coverage, used ids, language)
+    T->>A: validate_answer_citations
+    alt citations valid
+        T->>A: build_grounded_response
+    else citations invalid
+        T->>A: build_abstention_response
+    end
+    T-->>R: AnswerResponse (outcome, text + disclaimer, sources)
+    R-->>C: 200 JSON
+```
+
 1. `POST /v1/answers` reaches `answers_api.py:create_answer`. FastAPI validates the body against `AnswerRequest` (422 if invalid).
 2. `dependencies.py:get_answers_task` hands over the `AnswersTask` created at startup in `main_assistant.py:lifespan`. At startup, `document_index.py:load_document_index` read the index and `check_index_matches_embedding_model` checked it was built with the configured model.
 3. `answers_task.py:AnswersTask.answer_parent_question` logs the question length (never the text, D-013).
 4. `document_search.py:retrieve_documents_for_question` embeds the question (`embeddings.py:embed_texts`), and `rank_documents_by_similarity` computes its dot product with every document vector and keeps the best `retrieval_top_k`. The task logs their ids and scores.
-5. `baseline_answer.py:generate_baseline_answer` sends the prompt of `baseline_prompt.py` and the message built by `build_question_message` (each document in a tag with its id, then the question) to `answer_model`, and returns the text.
-6. The task builds the `AnswerResponse`: outcome `answered`, the model's text, and every retrieved document as a source (`answer_sources.py:build_sources_for_documents`, each linking the SIP page from the index). If any OpenAI call fails or times out (30 s), it returns `unavailable_answer.py:build_unavailable_answer` instead.
-7. The `AnswerResponse` goes back to the client as JSON.
+5. `grounded_answer.py:generate_grounded_answer` sends the prompt of `answer_prompt.py` and the message built by `build_question_message` (each document in a tag with its id, then the question) to `answer_model`. The SDK parses the output into `GroundedAnswer`: the text, the coverage (`covered`, `partially_covered`, `not_covered`), the ids of the documents used and the language of the question. The task logs coverage, ids and language. If any OpenAI call fails or times out (30 s), the task returns `unavailable_answer.py:build_unavailable_answer` instead.
+6. `answer_assembly.py:validate_answer_citations` checks the ids: an abstention cites nothing; any other answer must cite at least one document, all among those retrieved (D-006, D-039). If the check fails, `build_abstention_response` returns a fixed abstention (outcome `not_covered`, no sources, D-007).
+7. Otherwise `build_grounded_response` builds the `AnswerResponse`: outcome `not_covered` for an abstention, `answered` otherwise; the model's text with the disclaimer of `fixed_texts.py` in the question's language (D-020, D-038); as sources only the documents used (`answer_sources.py:build_sources_for_documents`, each linking the SIP page from the index).
+8. The `AnswerResponse` goes back to the client as JSON.
 
 **Building the index, end to end** (`build_index.py:build_document_index`):
 1. `corpus.py:load_corpus_sources` reads `data/corpus/sip_integrale.json` and validates it: each text must match its SHA-256, ids must be unique. Only the fields the index needs are read; the evaluation question (`domanda`) and the editorial notes are ignored.
@@ -204,7 +236,9 @@ docs/                        sources, design principles, future work, agent log
 | The embedding model | `embedding_model` in `config.toml` (then rebuild the index) |
 | How many documents are retrieved | `retrieval_top_k` in `config.toml` |
 | How documents are ranked | `app/functions/retrieval/document_search.py:rank_documents_by_similarity` |
-| The rules given to the model | `app/functions/answering/baseline_prompt.py` (bump `BASELINE_PROMPT_VERSION`, then re-run the evaluation) |
+| The rules given to the model | `app/functions/answering/answer_prompt.py` and the field descriptions in `app/models/generation_models.py` (bump `ANSWER_PROMPT_VERSION`, then re-run the evaluation) |
+| When an answer's citations are rejected | `app/functions/answering/answer_assembly.py:validate_answer_citations` |
+| The disclaimer or the abstention text, or their languages | `app/functions/answering/fixed_texts.py` |
 | The model that writes the answers | `answer_model` in `config.toml` |
 | The message shown when OpenAI fails | `app/functions/answering/unavailable_answer.py` |
 | The evaluation questions | `eval/test_set.json` |

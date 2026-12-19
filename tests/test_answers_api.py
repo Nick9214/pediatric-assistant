@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openai import OpenAIError
 
+from app.functions.answering.fixed_texts import DISCLAIMER_BY_LANGUAGE
 from tests.fakes import FAKE_ANSWER_TEXT
 
 
@@ -15,13 +16,11 @@ def test_answers_runs_the_whole_request_path(client: TestClient) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["outcome"] == "answered"
-    assert body["text"] == FAKE_ANSWER_TEXT
-    # The baseline cites every retrieved document, best first, with links taken
-    # from the index. The fake question vector is closest to doc-b.
-    assert [source["url"] for source in body["sources"]] == [
-        "https://example.org/doc-b",
-        "https://example.org/doc-a",
-    ]
+    # The code appends the disclaimer in the language reported by the model.
+    assert body["text"] == f"{FAKE_ANSWER_TEXT}\n\n{DISCLAIMER_BY_LANGUAGE['it']}"
+    # Only the document the fake model used (the closest, doc-b) is cited, with the
+    # link taken from the index.
+    assert [source["url"] for source in body["sources"]] == ["https://example.org/doc-b"]
 
 
 def raise_openai_error(**request_options: object) -> None:
@@ -29,7 +28,7 @@ def raise_openai_error(**request_options: object) -> None:
 
 
 def test_answers_returns_unavailable_when_openai_fails(client: TestClient) -> None:
-    client.app.state.answers_task.client.responses.create = raise_openai_error
+    client.app.state.answers_task.client.responses.parse = raise_openai_error
 
     response = client.post("/v1/answers", json={"question": "Cos'è l'otite?"})
 

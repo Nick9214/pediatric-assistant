@@ -2,7 +2,8 @@
 
 from app.models import AnswerResponse, Outcome
 
-# Shown to the parent, so it is in Italian (D-012). A failure must never leave an
+# In Italian only: the language of the question is reported by the model, which is
+# not available when a call fails (D-038). A failure must never leave an
 # urgent case without guidance, so the message repeats where to turn.
 UNAVAILABLE_TEXT = (
     "Al momento non riesco a rispondere. Riprova tra qualche minuto. "

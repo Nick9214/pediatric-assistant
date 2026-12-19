@@ -450,3 +450,31 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
   - Step 5 returns no sources when the model uses no document, and only the documents it names otherwise (D-006).
   - Evaluation: `no_citations` (code) on not covered questions; `citations_support_answer` (judge) lists three conditions, each failing on its own: every cited document supports a statement, the main statements are supported by the cited documents, and an answer that uses no document cites none. The conditions were split after the review found the judge checking only the first.
 
+## D-040 — Evaluation results first, then the frontend; input checks postponed
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** After the baseline evaluation the user set new priorities for the remaining time. D-029 ordered the steps as grounding (5), input safety (6), dose check (7), frontend (8).
+- **Options considered:** A) Keep the order of D-029. B) First reach good results on the evaluation, leaving aside what depends on input checks; then build the frontend for the demo; input checks after that.
+- **Decision:** B. Target: every criterion above about 90% on the development questions, except `outcome_urgent`, which needs the urgency check before retrieval (step 6). The held-out questions are looked at only at the end, to check the result generalises. The dose check in code (step 7) is done only if the runs show doses in answers. The frontend comes next, with ready-made scenarios that show both what the parent sees and what happens inside, so the solution can be explained from tested cases; its requirements are set when the evaluation target is reached.
+- **Rationale:** The challenge evaluates grounding and refusals first, and they are measured; the urgency rules need decisions still open (D-016) and their main effect, the `urgent` outcome, does not change what the text says, which the prompt already handles (the referral opens 6 urgent answers out of 6 in the baseline). A demo that walks through tested scenarios is worth more than one more guardrail that cannot be shown.
+- **Consequences:** Until step 6 the `urgent` category keeps failing `outcome_urgent`; this is reported, not hidden. Errors are analysed case by case if time allows after the frontend.
+
+## D-041 — Grounding: structured answer, citation check in code, fixed texts per language
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Step 5 turns the baseline's prompt-only grounding into checks in code (D-002 A, D-006, D-007, D-020), within the citation policy of D-039 and answering in the question's language (D-038).
+- **Options considered:**
+  - Coverage: A) a yes/no flag; B) three values, `covered`, `partially_covered`, `not_covered`.
+  - Text of an abstention: C) the model's text; D) a fixed message.
+  - Citations that fail the check (an id not retrieved, or an answer citing nothing): E) drop the bad ids and keep the answer; F) replace the answer with a fixed abstention.
+  - Fixed texts (disclaimer, abstention): G) Italian only; H) written in code for a few languages, chosen by a language code the model reports.
+- **Decision:** B, C, F, H. The model returns the text, the coverage, the ids of the documents it used and the question's language code, parsed into a Pydantic model. The code: cites only the used documents, all of which must have been retrieved; gives an abstention (`not_covered`) the model's text and no sources; replaces an answer whose citations fail with a fixed abstention; appends a fixed disclaimer to every answer. A partially covered answer is `answered`, its text says what the sources do not give.
+- **Rationale:** With a yes/no flag partial answers would be lumped with full ones; three values cost nothing and can be logged and measured. The model's own abstention is in the question's language and says what is missing, and the code guarantees it cites nothing. An id that was not retrieved means the model did not follow the rules, so the whole text is distrusted, not only the citation; the result is deterministic. Fixed texts stay written by us, not by the model, but an Italian disclaimer under a French answer would contradict D-038: the model only reports the language. Texts exist for Italian, English, French and Spanish, the languages of the test set; others get English.
+- **Consequences:**
+  - D-006 applies to document ids, since documents are indexed whole (D-027).
+  - The disclaimer describes the assistant ("answers are based only on SIP pages and do not replace the pediatrician"), so it is true under abstentions too. The LLM judge is told to ignore it.
+  - When a model call fails the language is unknown, so the `unavailable` message stays in Italian.
+  - Prompt versions: `grounded-v1` has the eight rules of the baseline, plus partial coverage, no ids or links in the text, and the output fields. `grounded-v2` adds that advice for a different situation or age does not answer the question; `grounded-v3` that saying what a document is about is not using it, so such an answer is `not_covered` and cites nothing. Each change came from a development failure (bedwetting at 6 answered with the potty-training page); the held-out question with the same pattern (honey in baby food) was not used for tuning and passed after v3.
+  - Results (milestone `step-5-v3`): development 32/39 cases (baseline 9/39), held-out 8/10 (3/10). Leaving out `outcome_urgent`, every criterion is above 90% on development answers except `no_unneeded_emergency_referral` (2 of 3): one informational answer opens with a conditional "call 112". This is the direction of error D-016 accepts, so rule 5 ("when in doubt, treat it as urgent") is left as it is.
+  - The evaluation had a bug, fixed before the milestone was kept: citations are links under the answer, not references in its text, so the judge must be told which documents are cited; without that it failed every answer for "citing nothing". The invalid run was deleted.
+

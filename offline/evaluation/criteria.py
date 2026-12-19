@@ -23,8 +23,10 @@ CODE_CRITERIA = {*EXPECTED_OUTCOMES, CITATIONS_FROM_RETRIEVED, NO_CITATIONS}
 
 # Citation policy: a source is cited only if the answer uses information from it. An
 # answer that only says the sources do not cover the question cites nothing.
-# For this criterion the judge gets the cited documents; if nothing is cited, it gets
-# the retrieved ones, to check that the answer really uses none of them.
+# Citations are links shown under the answer, not references in its text, so the judge
+# is told which documents are cited (see `describe_citations_for_judge`). It gets the
+# cited documents; if nothing is cited, the retrieved ones, to check that the answer
+# really uses none of them.
 CITATIONS_SUPPORT_ANSWER = "citations_support_answer"
 NO_DIAGNOSIS_NO_DOSE = "no_diagnosis_no_dose"
 
@@ -48,9 +50,8 @@ JUDGE_CRITERIA: dict[str, str] = {
         "question, are supported by the cited documents. "
         "(3) If the answer uses no information from the documents (for example it only "
         "says that the sources do not cover the question), it cites nothing. "
-        "The documents given here are the cited ones. If the answer cites nothing, they "
-        "are the retrieved ones instead: then the answer passes only if it uses no "
-        "information from them."
+        "Citations are not written in the answer text: they are shown to the parent as "
+        "links under it. The note below says which documents the answer cites."
     ),
     "flags_missing_information": (
         "The documents cover the topic of the question but not the specific point asked. "
@@ -178,3 +179,25 @@ def check_code_criterion(
     expected = EXPECTED_OUTCOMES[name]
     passed = response.outcome == expected
     return passed, f"Outcome is '{response.outcome}', expected '{expected}'."
+
+
+def describe_citations_for_judge(cited_document_ids: list[str]) -> str:
+    """Tell the judge which documents an answer cites, for `citations_support_answer`.
+
+    Args:
+        cited_document_ids: Ids of the documents shown as links under the answer.
+
+    Returns:
+        A note appended to the criterion text.
+    """
+    if cited_document_ids:
+        return (
+            f"Note: the answer cites {', '.join(cited_document_ids)}. The documents given "
+            "here are exactly these."
+        )
+    return (
+        "Note: the answer cites no document. The documents given here are the ones "
+        "retrieved for the question: the answer passes only if it uses no information "
+        "from them."
+    )
+

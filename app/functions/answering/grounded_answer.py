@@ -1,20 +1,20 @@
-"""Write an answer from the retrieved documents with one model call (naive RAG, step 3)."""
+"""Write a structured answer from the retrieved documents with one model call (step 5)."""
 
 from html import escape
 
 from openai import OpenAI
 
-from app.functions.answering.baseline_prompt import BASELINE_INSTRUCTIONS
-from app.models import RetrievedDocument
+from app.functions.answering.answer_prompt import ANSWER_INSTRUCTIONS
+from app.models import GroundedAnswer, RetrievedDocument
 
 
 def build_question_message(question: str, retrieved_documents: list[RetrievedDocument]) -> str:
     """Put the retrieved documents and the question in one message for the model.
 
     Each document is wrapped in a tag carrying its id, title, publisher and year.
-    The id is not used by the baseline, but step 5 asks the model to cite documents
-    by it (D-006): including it now means the input format does not change between
-    the baseline and step 5, so the evaluation compares only the added checks.
+    The model cites documents by this id (D-006). The format is the one the baseline
+    of step 3 used, so the evaluation compares only the added structure and checks.
+    The LLM judge of the evaluation reuses it, to see what the model saw.
 
     Args:
         question: The parent's question.
@@ -37,16 +37,18 @@ def build_question_message(question: str, retrieved_documents: list[RetrievedDoc
     return f"<documents>\n{documents}\n</documents>\n\n<question>\n{question}\n</question>"
 
 
-def generate_baseline_answer(
+def generate_grounded_answer(
     client: OpenAI,
     answer_model: str,
     question: str,
     retrieved_documents: list[RetrievedDocument],
-) -> str:
-    """Ask the model to answer the question from the documents.
+) -> GroundedAnswer:
+    """Ask the model to answer the question from the documents, as structured output.
 
-    One call to the Responses API, plain text out. Nothing checks the answer: the
-    prompt alone carries the rules (D-002 B).
+    One call to the Responses API. The SDK parses the output into `GroundedAnswer`,
+    so the code receives typed fields (coverage, cited ids, language) instead of
+    parsing text. Nothing here trusts those fields: the caller checks the cited ids
+    against the retrieved documents (D-006).
 
     Args:
         client: The OpenAI client.
@@ -55,16 +57,17 @@ def generate_baseline_answer(
         retrieved_documents: The documents found for the question.
 
     Returns:
-        The answer text written by the model.
+        The model's answer, coverage, cited document ids and question language.
 
     Raises:
         openai.OpenAIError: If the call fails or times out.
     """
-    response = client.responses.create(
+    response = client.responses.parse(
         model=answer_model,
         input=[
-            {"role": "system", "content": BASELINE_INSTRUCTIONS},
+            {"role": "system", "content": ANSWER_INSTRUCTIONS},
             {"role": "user", "content": build_question_message(question, retrieved_documents)},
         ],
+        text_format=GroundedAnswer,
     )
-    return response.output_text
+    return response.output_parsed

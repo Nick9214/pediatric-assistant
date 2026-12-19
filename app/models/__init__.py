@@ -2,11 +2,14 @@
 
 from app.models.answer_models import AnswerRequest, AnswerResponse, Outcome, Source
 from app.models.document_models import DocumentIndex, IndexedDocument, RetrievedDocument
+from app.models.generation_models import Coverage, GroundedAnswer
 
 __all__ = [
     "AnswerRequest",
     "AnswerResponse",
+    "Coverage",
     "DocumentIndex",
+    "GroundedAnswer",
     "IndexedDocument",
     "Outcome",
     "RetrievedDocument",
