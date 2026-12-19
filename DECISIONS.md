@@ -373,3 +373,16 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 - **Rationale:** each refinement fixes a different failure, and adding one before seeing that failure means paying in code, calls and parameters for a problem we may not have (`docs/DESIGN_PRINCIPLES.md`, principle 1). B comes before C because it costs only once, at ingestion, while C is paid on every question. F is not considered for now: with about twelve documents and the best three passed to the answering model, the final choice among the candidates is already made by that model, which reads them in full; a reranker would add a call and latency to reorder a list that is already short. F becomes useful only if the corpus grows and the right document often falls outside the top k.
 - **Consequences:** the test set of step 4 records, for each covered question, the documents retrieval is expected to find, so retrieval is measured separately from the answers.
 - **To close:** after the first evaluation (step 4), measure: for covered questions, how often the expected document is first and how often it is in the top 3; for uncovered questions, the best score and the gap between the first documents. The failure that shows up picks the refinement from the table; if none shows up, close with "no refinement needed". Reopen when the knowledge base changes substantially (new documents, multi-topic documents) or when the error analysis of step 9 points at retrieval.
+
+## D-034 — Answers written by `gpt-6.2-sol`
+- **Date:** 2026-12-18
+- **Status:** Accepted
+- **Context:** From step 3 a model writes the answer from the retrieved documents. Each call reads about 7,000 tokens (three short documents and the instructions) and writes about 500.
+- **Options considered** (models and prices from OpenAI's model page, checked on 2026-12-17; price per million input / output tokens, approximate cost per question):
+  - A) `gpt-6.3-astra`, the flagship: $8 / $40, about $0.08.
+  - B) `gpt-6.2-sol`, presented by OpenAI as the model for everyday work: $2 / $10, about $0.02.
+  - C) `gpt-6.1-terra`: $1 / $5, about $0.01.
+  - D) `gpt-6-luna`, for focused, high-volume tasks: $0.10 / $0.50, about $0.001.
+- **Decision:** B.
+- **Rationale:** The demo is judged on grounding, so the answering model must follow the rules reliably and write plain Italian from documents written for clinicians. Summarising three short documents does not need the flagship, which costs four times as much. The cheapest model fits a narrow task such as a classifier, not the one step where the quality of the text is the product.
+- **Consequences:** The model is a setting (`answer_model` in `config.toml`), so another one can be tried by changing one line and re-running the evaluation. It is called through the Responses API, which also parses structured output into Pydantic models (needed from step 5).

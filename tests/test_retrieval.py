@@ -3,7 +3,7 @@
 import numpy as np
 
 from app.functions.retrieval.document_search import retrieve_documents_for_question
-from tests.fakes import FakeEmbeddingsClient, build_fake_document_index
+from tests.fakes import FakeOpenAIClient, build_fake_document_index
 
 
 def test_retrieval_returns_top_k_documents_best_first() -> None:
@@ -12,7 +12,7 @@ def test_retrieval_returns_top_k_documents_best_first() -> None:
     embeddings = np.array([[1.0, 0.0], [0.0, 1.0], [0.8, 0.6]], dtype=np.float32)
 
     retrieved = retrieve_documents_for_question(
-        FakeEmbeddingsClient(), "fake-model", "domanda", document_index, embeddings, top_k=2
+        FakeOpenAIClient(), "fake-model", "domanda", document_index, embeddings, top_k=2
     )
 
     assert [item.document.id for item in retrieved] == ["close", "middle"]

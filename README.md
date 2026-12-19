@@ -2,10 +2,10 @@
 
 Prototype of a conversational assistant that answers parents' questions about their children's health using **only** public content from the Società Italiana di Neonatologia (SIN) and the Società Italiana di Pediatria (SIP).
 
-> **Status:** step 2 of the build plan (D-029). The service loads the document index at startup and retrieves the documents closest to each question, but still returns a fixed placeholder answer: answering from the documents comes in step 3. Design choices are in [`DECISIONS.md`](DECISIONS.md).
+> **Status:** step 3 of the build plan (D-029): the naive RAG baseline. The service retrieves the documents closest to each question and a model answers from them with one call. The rules (sources only, no diagnosis, no doses, urgent cases to 112) are only in the prompt: no code checks the answer yet, every retrieved document is cited, and the outcome is always `answered` unless OpenAI fails. The checks come in steps 5–7. Design choices are in [`DECISIONS.md`](DECISIONS.md).
 
 ## 1. Overview
-*To be written when the assistant answers real questions.*
+A parent asks a question in natural language; the assistant answers in plain words using only documents published by SIP and SIN, and links them. *To be completed when the grounding and safety checks are in place.*
 
 ## 2. Architecture
 One backend service, `assistant`, called by the frontend (D-028). Inside the service a request goes through three layers:
@@ -15,7 +15,7 @@ flowchart LR
     client[Frontend / client] -->|POST /v1/answers| route[Route<br/>answers_api.py]
     route --> task[Task<br/>answers_task.py]
     task --> fn[Functions<br/>app/functions/]
-    fn -->|embed the question| openai[OpenAI]
+    fn -->|embed the question,<br/>write the answer| openai[OpenAI]
     fn --> idx[(Index in memory<br/>loaded at startup)]
 ```
 
@@ -88,7 +88,7 @@ uv run pytest
 | `OPENAI_API_KEY` | `.env` (copy `.env.example`) | step 1 |
 | `ASSISTANT_CONFIG_PATH` | environment, optional | — (defaults to `config.toml`) |
 
-Settings in `config.toml`: `log_level`, `embedding_model`, `index_dir` (default `data/index`) and `retrieval_top_k` (default 3).
+Settings in `config.toml`: `log_level`, `embedding_model`, `answer_model`, `index_dir` (default `data/index`) and `retrieval_top_k` (default 3).
 
 ## 5. Evaluation
 *To be written in step 4.*
@@ -105,7 +105,10 @@ app/
   tasks/assistant/
     answers_task.py          use case: answer a parent's question (orchestration)
   functions/                 operative code, one subfolder per category
-    answering/placeholder_answer.py   fixed answer of step 0, removed in step 3
+    answering/baseline_prompt.py      the baseline prompt and its version
+    answering/baseline_answer.py      documents + question -> answer text (one model call)
+    answering/answer_sources.py       documents -> sources with their links
+    answering/unavailable_answer.py   fixed answer when OpenAI fails
     ingestion/document_list.py        reads data/documents.toml
     ingestion/pdf_text.py             PDF -> text, minimal cleaning
     ingestion/token_limit.py          token count and embedding-limit check (D-027)
@@ -129,14 +132,17 @@ docs/                        sources, design principles, future work, agent log
 3. `app/api/assistant_v1/endpoints/answers_api.py`: the route.
 4. `app/tasks/assistant/answers_task.py`: the use case, where the workflow will grow.
 5. `app/functions/retrieval/document_search.py`: how documents are found for a question.
-6. `app/commands/build_index.py`: how the knowledge base is built.
+6. `app/functions/answering/baseline_prompt.py` and `baseline_answer.py`: what the model is told and how it receives the documents.
+7. `app/commands/build_index.py`: how the knowledge base is built.
 
 **One request, end to end:**
 1. `POST /v1/answers` reaches `answers_api.py:create_answer`. FastAPI validates the body against `AnswerRequest` (422 if invalid).
 2. `dependencies.py:get_answers_task` hands over the `AnswersTask` created at startup in `main_assistant.py:lifespan`. At startup, `document_index.py:load_document_index` read the index and `check_index_matches_embedding_model` checked it was built with the configured model.
 3. `answers_task.py:AnswersTask.answer_parent_question` logs the question length (never the text, D-013).
 4. `document_search.py:retrieve_documents_for_question` embeds the question (`embeddings.py:embed_texts`), and `rank_documents_by_similarity` computes its dot product with every document vector and keeps the best `retrieval_top_k`. The task logs their ids and scores.
-5. Until step 3 the task then returns `placeholder_answer.py:build_placeholder_answer`, and the `AnswerResponse` goes back to the client as JSON.
+5. `baseline_answer.py:generate_baseline_answer` sends the prompt of `baseline_prompt.py` and the message built by `build_question_message` (each document in a tag with its id, then the question) to `answer_model`, and returns the text.
+6. The task builds the `AnswerResponse`: outcome `answered`, the model's text, and every retrieved document as a source (`answer_sources.py:build_sources_for_documents`, links from the document list). If any OpenAI call fails or times out (30 s), it returns `unavailable_answer.py:build_unavailable_answer` instead.
+7. The `AnswerResponse` goes back to the client as JSON.
 
 **Building the index, end to end** (`build_index.py:build_document_index`):
 1. `document_list.py:load_document_list` reads and validates `data/documents.toml` (unique ids, at least one link per document).
@@ -157,3 +163,6 @@ docs/                        sources, design principles, future work, agent log
 | The embedding model | `embedding_model` in `config.toml` (then rebuild the index) |
 | How many documents are retrieved | `retrieval_top_k` in `config.toml` |
 | How documents are ranked | `app/functions/retrieval/document_search.py:rank_documents_by_similarity` |
+| The rules given to the model | `app/functions/answering/baseline_prompt.py` (bump `BASELINE_PROMPT_VERSION`, then re-run the evaluation) |
+| The model that writes the answers | `answer_model` in `config.toml` |
+| The message shown when OpenAI fails | `app/functions/answering/unavailable_answer.py` |

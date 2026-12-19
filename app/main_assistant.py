@@ -25,6 +25,11 @@ from app.tasks.assistant.answers_task import AnswersTask
 
 logger = logging.getLogger(__name__)
 
+# Seconds before an OpenAI call is abandoned. The SDK default is ten minutes, far
+# too long for a parent waiting for an answer; on timeout the task returns the
+# fixed UNAVAILABLE answer.
+OPENAI_TIMEOUT_SECONDS = 30.0
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -51,7 +56,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         document_index.embedding_model,
     )
     # The client reads OPENAI_API_KEY from the environment and fails if it is missing.
-    app.state.answers_task = AnswersTask(OpenAI(), settings, document_index, embeddings)
+    app.state.answers_task = AnswersTask(
+        OpenAI(timeout=OPENAI_TIMEOUT_SECONDS), settings, document_index, embeddings
+    )
     yield
 
 

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.commands import build_index
 from app.functions.ingestion.document_list import load_document_list
 from app.functions.ingestion.pdf_text import clean_extracted_text
-from tests.fakes import FakeEmbeddingsClient
+from tests.fakes import FakeOpenAIClient
 
 VALID_ENTRY = """
 [[documents]]
@@ -57,7 +57,7 @@ def test_build_document_index_writes_aligned_files(
     two_entries = VALID_ENTRY + VALID_ENTRY.replace("sip-otite", "sip-stipsi")
 
     build_index.build_document_index(
-        client=FakeEmbeddingsClient(),
+        client=FakeOpenAIClient(),
         embedding_model="fake-model",
         document_list_path=write_document_list(tmp_path, two_entries),
         raw_dir=tmp_path,

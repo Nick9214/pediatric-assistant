@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app import main_assistant
 from app.core.config import CONFIG_PATH_ENV_VAR
 from app.functions.retrieval.document_index import save_document_index
-from tests.fakes import FakeEmbeddingsClient, build_fake_document_index
+from tests.fakes import FakeOpenAIClient, build_fake_document_index
 
 TEST_EMBEDDING_MODEL = "fake-model"
 
@@ -31,10 +31,12 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     )
     config_path = tmp_path / "config.toml"
     config_path.write_text(
-        f'embedding_model = "{TEST_EMBEDDING_MODEL}"\nindex_dir = "{index_dir.as_posix()}"\n',
+        f'embedding_model = "{TEST_EMBEDDING_MODEL}"\n'
+        'answer_model = "fake-answer-model"\n'
+        f'index_dir = "{index_dir.as_posix()}"\n',
         encoding="utf-8",
     )
     monkeypatch.setenv(CONFIG_PATH_ENV_VAR, str(config_path))
-    monkeypatch.setattr(main_assistant, "OpenAI", FakeEmbeddingsClient)
+    monkeypatch.setattr(main_assistant, "OpenAI", FakeOpenAIClient)
     with TestClient(main_assistant.app) as test_client:
         yield test_client

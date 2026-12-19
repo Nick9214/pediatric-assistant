@@ -24,6 +24,7 @@ class AssistantSettings(BaseModel):
         log_level: Minimum level of the log messages written by the service.
         embedding_model: OpenAI embedding model used for documents and questions
             (D-031). Changing it requires rebuilding the index.
+        answer_model: OpenAI model that writes the answers (D-034).
         index_dir: Directory of the index files, written by the `build_index`
             command and loaded by the service at startup.
         retrieval_top_k: How many documents are retrieved for each question.
@@ -31,6 +32,7 @@ class AssistantSettings(BaseModel):
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     embedding_model: str
+    answer_model: str
     index_dir: Path = Path("data/index")
     retrieval_top_k: int = Field(default=3, ge=1)
 

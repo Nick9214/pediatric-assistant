@@ -8,12 +8,14 @@ only calls functions in `app/functions/`; it does not implement logic itself.
 import logging
 
 import numpy as np
-from openai import OpenAI
+from openai import OpenAI, OpenAIError
 
 from app.core.config import AssistantSettings
-from app.functions.answering.placeholder_answer import build_placeholder_answer
+from app.functions.answering.answer_sources import build_sources_for_documents
+from app.functions.answering.baseline_answer import generate_baseline_answer
+from app.functions.answering.unavailable_answer import build_unavailable_answer
 from app.functions.retrieval.document_search import retrieve_documents_for_question
-from app.models import AnswerRequest, AnswerResponse, DocumentIndex
+from app.models import AnswerRequest, AnswerResponse, DocumentIndex, Outcome
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +39,7 @@ class AnswersTask:
 
         Args:
             client: The OpenAI client.
-            settings: The service settings (embedding model, top-k).
+            settings: The service settings (models, top-k).
             document_index: The index metadata, checked against the embedding model.
             embeddings: One row per document of `document_index`.
         """
@@ -49,37 +51,54 @@ class AnswersTask:
     def answer_parent_question(self, request: AnswerRequest) -> AnswerResponse:
         """Answer one question.
 
-        Step 2: retrieves the most similar documents and logs them, then still
-        returns the fixed placeholder answer. Step 3 will answer from the documents.
+        Step 3, naive RAG baseline (D-002 B): retrieve the closest documents, let the
+        model answer from them with one call, and cite every retrieved document.
+        Nothing checks the answer yet, and the outcome is always ANSWERED unless a
+        model call fails: the baseline has no way to abstain or to flag urgency in
+        code. The evaluation of step 4 measures exactly these limits.
 
         Args:
             request: The parent's question.
 
         Returns:
-            The answer to show to the parent.
-
-        Raises:
-            openai.OpenAIError: If embedding the question fails.
+            The answer to show to the parent, or the fixed UNAVAILABLE answer if a
+            call to OpenAI fails.
 
         Example:
             >>> task = AnswersTask(OpenAI(), settings, document_index, embeddings)  # doctest: +SKIP
             >>> task.answer_parent_question(AnswerRequest(question="Cos'è l'otite?")).outcome  # doctest: +SKIP
-            <Outcome.NOT_COVERED: 'not_covered'>
+            <Outcome.ANSWERED: 'answered'>
         """
         # Log the length only, never the text (D-013).
         logger.info("Answering a question of %d characters", len(request.question))
-        retrieved_documents = retrieve_documents_for_question(
-            self.client,
-            self.settings.embedding_model,
-            request.question,
-            self.document_index,
-            self.embeddings,
-            self.settings.retrieval_top_k,
+        try:
+            retrieved_documents = retrieve_documents_for_question(
+                self.client,
+                self.settings.embedding_model,
+                request.question,
+                self.document_index,
+                self.embeddings,
+                self.settings.retrieval_top_k,
+            )
+            # Document ids and scores carry no personal data; they help analyse errors.
+            logger.info(
+                "Retrieved documents: %s",
+                ", ".join(f"{item.document.id} ({item.score:.3f})" for item in retrieved_documents),
+            )
+            answer_text = generate_baseline_answer(
+                self.client, self.settings.answer_model, request.question, retrieved_documents
+            )
+        except OpenAIError as error:
+            # Log the error type only: messages from the API may echo the input.
+            logger.error("OpenAI call failed: %s", type(error).__name__)
+            return build_unavailable_answer()
+
+        return AnswerResponse(
+            outcome=Outcome.ANSWERED,
+            text=answer_text,
+            # The baseline cannot tell which documents the model used, so it cites
+            # all the retrieved ones. Step 5 cites only those the model names.
+            sources=build_sources_for_documents(
+                [item.document for item in retrieved_documents]
+            ),
         )
-        # Document ids and scores carry no personal data; they let us check
-        # retrieval by hand until the answer uses the documents.
-        logger.info(
-            "Retrieved documents: %s",
-            ", ".join(f"{item.document.id} ({item.score:.3f})" for item in retrieved_documents),
-        )
-        return build_placeholder_answer()

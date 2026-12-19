@@ -9,6 +9,9 @@ log_level = "INFO"
 # rebuilding the index: uv run --env-file .env python -m app.commands.build_index
 embedding_model = "text-embedding-3-large"
 
+# OpenAI model that writes the answers (D-034).
+answer_model = "gpt-6.2-sol"
+
 # Directory of the index files, written by build_index and loaded by the service.
 index_dir = "data/index"
 
