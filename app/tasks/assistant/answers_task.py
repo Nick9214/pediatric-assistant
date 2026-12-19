@@ -71,7 +71,7 @@ class AnswersTask:
 
         Returns:
             The answer to show to the parent, or the fixed UNAVAILABLE answer if a
-            call to OpenAI fails.
+            call to OpenAI fails or the model returns no valid structured answer.
 
         Example:
             >>> task = AnswersTask(OpenAI(), settings, document_index, embeddings)  # doctest: +SKIP
@@ -97,9 +97,11 @@ class AnswersTask:
             grounded_answer = generate_grounded_answer(
                 self.client, self.settings.answer_model, request.question, retrieved_documents
             )
-        except OpenAIError as error:
-            # Log the error type only: messages from the API may echo the input.
-            logger.error("OpenAI call failed: %s", type(error).__name__)
+        except (OpenAIError, ValueError) as error:
+            # ValueError: the model's output was invalid or missing (a refusal). Like
+            # a failed call, it gets the fixed UNAVAILABLE answer, never an HTTP 500
+            # (D-030). Log the error type only: messages may echo the input.
+            logger.error("Model call failed: %s", type(error).__name__)
             return build_unavailable_answer()
 
         # Coverage, ids and language code carry no personal data.

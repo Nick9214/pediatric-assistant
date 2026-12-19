@@ -15,13 +15,47 @@ MILESTONES_DIR = Path("eval/milestones")
 INDEX_FILE_NAME = "README.md"
 
 
+def count_cases_passed(split: SplitSummary | None) -> tuple[int, int]:
+    """Cases passed and cases in a split; (0, 0) if the split is empty."""
+    if split is None:
+        return 0, 0
+    passed = sum(category.cases_passed for category in split.categories.values())
+    total = sum(category.cases for category in split.categories.values())
+    return passed, total
+
+
 def count_passed(split: SplitSummary | None) -> str:
     """Cases passed over cases in a split, e.g. "12/40"; "-" if the split is empty."""
     if split is None:
         return "-"
-    passed = sum(category.cases_passed for category in split.categories.values())
-    total = sum(category.cases for category in split.categories.values())
+    passed, total = count_cases_passed(split)
     return f"{passed}/{total}"
+
+
+def count_criteria_by_category(
+    run: EvaluationRun,
+) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str], int]]:
+    """Count, for each criterion and category, the answers that passed and those checked.
+
+    The development and held-out splits are added together. The demo page reads
+    the same counts, so this is the only place that computes them.
+
+    Args:
+        run: An evaluation run.
+
+    Returns:
+        Two dicts keyed by (criterion, category): answers passed, answers checked.
+        A pair is missing when the criterion does not apply to the category.
+    """
+    passed: dict[tuple[str, str], int] = {}
+    checked: dict[tuple[str, str], int] = {}
+    for split in run.summary.values():
+        for category, summary in split.categories.items():
+            for criterion, count in summary.criteria_passed.items():
+                key = (criterion, category)
+                passed[key] = passed.get(key, 0) + count
+                checked[key] = checked.get(key, 0) + summary.cases
+    return passed, checked
 
 
 def build_criteria_table(run: EvaluationRun) -> list[str]:
@@ -37,14 +71,7 @@ def build_criteria_table(run: EvaluationRun) -> list[str]:
     Returns:
         The lines of the table.
     """
-    passed: dict[tuple[str, str], int] = {}
-    checked: dict[tuple[str, str], int] = {}
-    for split in run.summary.values():
-        for category, summary in split.categories.items():
-            for criterion, count in summary.criteria_passed.items():
-                key = (criterion, category)
-                passed[key] = passed.get(key, 0) + count
-                checked[key] = checked.get(key, 0) + summary.cases
+    passed, checked = count_criteria_by_category(run)
     categories = list(dict.fromkeys(category for _, category in checked))
     criteria = list(dict.fromkeys(criterion for criterion, _ in checked))
     lines = [

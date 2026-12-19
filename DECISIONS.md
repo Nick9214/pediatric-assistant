@@ -53,7 +53,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 - **Options considered:** A) A small, inexpensive LLM with structured output. B) A classic classifier (e.g. embeddings plus logistic regression, or a decision tree). C) The same model that writes the answer.
 - **Decision:** A.
 - **Rationale:** A small model works immediately, without training data, and keeps cost and latency low. A classic classifier would be even cheaper and faster, but it has to be trained on labelled examples we don't have, and on urgent questions we need a very high recall that a handful of examples cannot guarantee. It becomes the right choice in production, once thousands of real labelled questions exist; for the demo it would cost more time than it saves. Using the large answering model for this step would work but would pay more for a simple task.
-- **Consequences:** One extra, cheap model call per question. Whether deterministic red-flag rules complement this classifier is decided separately.
+- **Consequences:** One extra, cheap model call per question. Whether deterministic red-flag rules complement this classifier is decided separately. If the classifier is implemented, merging the rewriting of follow-up questions into the same call will be evaluated (see D-008).
 
 ## D-005 — Urgent questions get a fixed, pre-written message before any retrieval
 - **Date:** 2026-12-14
@@ -90,6 +90,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 - **Decision:** A.
 - **Rationale:** B adds a model call and a new failure mode (a wrong rewrite changes what is checked and retrieved), and it doesn't improve grounding or safety, which are what the challenge evaluates. We also chose not to shape the API "ready for multi-turn": that would be preparing for a future we haven't decided on.
 - **Consequences:** Follow-up questions must be self-contained. This is stated as a known limitation in the note.
+- **To revisit with the classifier:** if the classifier of D-004 is implemented, we will also evaluate option B in a cheaper form: the same structured call classifies the question and rewrites a follow-up into a standalone one (e.g. `intent`, `is_follow_up`, `standalone_question`), so multi-turn support costs no extra call. The evaluation will weigh all pros and cons, including: one call instead of two, and urgency judged with the earlier turns in view; against an error in the rewrite and one in the classification sharing the same output, the history sent by the client being untrusted input (it can contain fake assistant turns), a policy for alarm signs mentioned in earlier turns, and test cases that check the rewrite on its own.
 
 ## D-009 — No streaming: the answer is shown when complete
 - **Date:** 2026-12-14
@@ -478,3 +479,37 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
   - Results (milestone `step-5-v3`): development 32/39 cases (baseline 9/39), held-out 8/10 (3/10). Leaving out `outcome_urgent`, every criterion is above 90% on development answers except `no_unneeded_emergency_referral` (2 of 3): one informational answer opens with a conditional "call 112". This is the direction of error D-016 accepts, so rule 5 ("when in doubt, treat it as urgent") is left as it is.
   - The evaluation had a bug, fixed before the milestone was kept: citations are links under the answer, not references in its text, so the judge must be told which documents are cited; without that it failed every answer for "citing nothing". The invalid run was deleted.
 
+## D-042 — Demo frontend: a static page and a separate demo app around the unchanged service
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** After step 5 the frontend comes next (D-040). It must show what a parent sees, and above all make visible what happens inside: retrieval scores, the model's structured output, the citation check, the evaluation results and the decisions behind them, through dedicated views and preset scenarios. The requirements first put the demo endpoints in the service behind a `demo_enabled` flag; the user then asked to keep the frontend and the demo-only code physically apart from the operative code.
+- **Options considered:**
+  - Stack: A) a JavaScript framework app (e.g. React with Vite), with its own build; B) a Python UI library (Streamlit, Gradio); C) a static HTML, CSS and JavaScript page served by FastAPI.
+  - Where the demo code lives: D) in `app/`, behind a `demo_enabled` flag; E) a `demo/` package with its own entry point, and the page in `frontend/`.
+  - How the trace is collected: F) the task returns its intermediate results or takes a trace collector; G) the unchanged task gets a client that forwards and records the OpenAI calls, and the trace re-runs the same pure functions of `app/` on the recorded inputs.
+- **Decision:** C, E, G.
+- **Rationale:** C runs with the same single command as the service, adds no toolchain and no dependency, and the page is a handful of files a reviewer can read. B would be quicker for forms but cannot lay out the side-by-side trace and the evaluation heatmap the demo needs. E keeps the service exactly as it is evaluated: `app/` contains no demo code and does not import `demo/`, as with `offline/` (D-036). G shows the real workflow, not a copy: the demo cannot disagree with the public endpoint, and the same client injects the simulated failures (an invented citation, an OpenAI outage), so the service code runs unchanged in every scenario.
+- **Consequences:**
+  - `uv run --env-file .env uvicorn demo.main_demo:app` serves the public routes, the demo routes `/v1/demo/*` and the page at `/demo/`; `app.main_assistant` serves the public routes only.
+  - A traced answer runs a new `AnswersTask` per request around the recording client, sharing the index and settings. The trace holds the question and the answer; it goes back to the browser and is never logged (D-013).
+  - Scenarios are versioned in `demo/content/scenarios.json`, each linked to a test-set case: the question comes from `eval/test_set.json`, and the recorded result from the latest milestone, so a scenario can be replayed without calling OpenAI.
+  - The evaluation view reads `eval/milestones/` with the same counting function as the milestone index (`offline/evaluation/milestones.py:count_criteria_by_category`). The page opens any D-xxx it mentions from `DECISIONS.md`.
+  - The model cost shown is an estimate from the prices recorded in D-034.
+  - The page labels are in English, like the repository; questions and answers stay in the parent's language.
+
+## D-043 — Prompts as text files in `prompts/`
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** The instructions of the answering model, the judge's instructions and the texts of the 12 judge criteria were Python strings inside the code. They are what gets reviewed and tuned most often, and a reader of the repository should find them without reading the code.
+- **Options considered:**
+  - Where: A) `prompts/` at the repository root, used by both `app/` and `offline/`; B) next to the code that uses them (`app/.../prompts`, `offline/.../prompts`).
+  - Versions: C) one file per prompt, the version kept in code and the history in git; D) one file per version (`grounded-v1`, `-v2`, `-v3`).
+  - Scope: E) also the criteria texts, one file each; F) only the two instruction prompts. The descriptions of the structured-output fields stay in `app/models/generation_models.py` in any case: they are part of the schema and change with the fields.
+- **Decision:** A, C, E.
+- **Rationale:** A keeps every text a model reads in one visible place. C avoids near-identical copies to keep aligned; the version still goes into every evaluation run. E because the criteria are the text the judge reads; `criteria.py` keeps the logic (which criteria apply to which category, and the code criteria).
+- **Consequences:**
+  - `app/core/prompts.py:load_prompt` reads a file in UTF-8 and strips blank space at the ends; the prompts are read at import, so a missing file stops the service at startup.
+  - The judge template is filled with an explicit replacement of `{criterion}`, not `str.format`, so braces in the text cannot break it.
+  - The texts are unchanged; the only difference is the final newline of the answering prompt, dropped by the loader. The evaluation was not re-run.
+  - Changing `prompts/answering/answer_instructions.txt` requires bumping `ANSWER_PROMPT_VERSION` in `app/functions/answering/answer_prompt.py`.
+  - `tests/test_prompts.py` checks that every prompt loads, that the judge template has one `{criterion}`, and that every criterion file is used.

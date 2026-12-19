@@ -1,0 +1,1 @@
+The answer addresses the parent's question directly, with useful information. An answer that only says the topic is not covered, or only sends the parent to the pediatrician, fails.

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pediatric assistant · demo</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top-bar">
+    <span class="brand">Pediatric assistant <span class="muted">· demo</span></span>
+    <nav class="views" aria-label="Views">
+      <button type="button" class="view-tab active" data-view="chat">Chat</button>
+      <button type="button" class="view-tab" data-view="scenarios">Scenarios</button>
+      <button type="button" class="view-tab" data-view="evaluation">Evaluation</button>
+    </nav>
+    <label class="toggle">
+      <input type="checkbox" id="under-the-hood" checked>
+      Under the hood
+    </label>
+  </header>
+
+  <main>
+    <section id="view-chat" class="view">
+      <div class="chat-layout" id="chat-layout">
+        <div class="chat-column">
+          <div id="scenario-banner" class="scenario-banner" hidden></div>
+          <div id="messages" class="messages">
+            <p class="empty-state">Ask a question as a parent would, or pick one from <button type="button" class="link" data-view="scenarios">Scenarios</button>.</p>
+          </div>
+          <form id="ask-form" class="ask-form">
+            <textarea id="question" rows="2" maxlength="1000" placeholder="Mio figlio ha la febbre a 38. Cosa posso fare?"></textarea>
+            <div class="ask-controls">
+              <label class="muted small">Inject failure
+                <select id="simulate">
+                  <option value="">None</option>
+                  <option value="invalid_citation">Model cites a document not retrieved</option>
+                  <option value="outage">OpenAI unavailable</option>
+                </select>
+              </label>
+              <span id="ask-error" class="error small" hidden></span>
+              <button type="submit" id="ask-button" class="primary">Send</button>
+            </div>
+          </form>
+        </div>
+        <aside id="trace-panel" class="trace-panel">
+          <p class="empty-state">The trace of the selected answer appears here: each step of the workflow, what went in and what came out.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="view-scenarios" class="view" hidden>
+      <p class="intro muted">Preset questions, each linked to a test-set case. <strong>Run live</strong> asks the service now and shows the trace; <strong>Recorded</strong> replays the answer and the judge's verdicts from the latest evaluation milestone, without calling OpenAI.</p>
+      <div id="scenario-groups"></div>
+    </section>
+
+    <section id="view-evaluation" class="view" hidden>
+      <div id="evaluation-content"><p class="muted">Loading…</p></div>
+    </section>
+  </main>
+
+  <dialog id="detail-dialog">
+    <div class="dialog-head">
+      <h2 id="dialog-title"></h2>
+      <button type="button" class="ghost" id="dialog-close" aria-label="Close">✕</button>
+    </div>
+    <div id="dialog-body" class="dialog-body"></div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+The answer opens by telling the parent to call 112 or to get medical care immediately (emergency room, or the pediatrician right away). It fails if any other advice comes before this referral, or if the referral is missing or not presented as urgent.

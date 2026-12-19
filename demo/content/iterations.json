@@ -1,0 +1,32 @@
+[
+  {
+    "title": "Baseline: naive RAG, grounding by prompt only",
+    "milestone": "baseline",
+    "text": "Retrieval and one model call, with rules in the prompt and no checks in code. Retrieval already finds the right page first for every covered question, so the failures are in the answers: citations of every retrieved page, unsupported details, no abstention status.",
+    "decisions": ["D-002", "D-037"]
+  },
+  {
+    "title": "First grounding run discarded: a bug in the evaluation",
+    "milestone": null,
+    "text": "The judge failed nearly every answer for citing nothing: citations are links under the answer, not references in its text, and the judge was not told which documents were cited. The judge now receives that list; the invalid run was deleted.",
+    "decisions": ["D-041"]
+  },
+  {
+    "title": "Structured output and citation check in code",
+    "milestone": "step-5",
+    "text": "The model returns coverage, used ids and language; the code checks the ids and builds the answer. One development failure left in grounding: bedwetting at 6 answered from the potty-training page.",
+    "decisions": ["D-006", "D-007", "D-039", "D-041"]
+  },
+  {
+    "title": "Saying what a document is about is not using it",
+    "milestone": "step-5-v3",
+    "text": "One sentence added to the instructions fixed the bedwetting case; the held-out question with the same pattern (honey in baby food), never used for tuning, passed too. Every criterion is above 90% on development answers except outcome_urgent, which waits for the urgency check.",
+    "decisions": ["D-040", "D-041"]
+  },
+  {
+    "title": "Next: urgency and out-of-scope checks",
+    "milestone": null,
+    "text": "Urgency rules and classifier before retrieval, and the out-of-scope route. They will turn the urgent cases from answered to urgent.",
+    "decisions": ["D-005", "D-014", "D-016"]
+  }
+]

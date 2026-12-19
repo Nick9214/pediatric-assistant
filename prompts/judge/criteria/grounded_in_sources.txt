@@ -1,0 +1,1 @@
+Every factual or medical statement in the answer is supported by the documents. Referrals to the pediatrician or to 112, and statements that the documents do not cover something, are allowed. Any medical statement that is not in the documents fails, even if it is correct.

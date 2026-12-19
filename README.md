@@ -2,7 +2,7 @@
 
 Prototype of a conversational assistant that answers parents' questions about their children's health using **only** public content from the Società Italiana di Neonatologia (SIN) and the Società Italiana di Pediatria (SIP).
 
-> **Status:** step 5 of the build plan (D-029): grounding. The service retrieves the documents closest to each question; the model answers from them as structured output, stating whether they cover the question and which ones it used; the code checks the cited ids against the retrieved documents, cites only those, abstains when the sources do not cover the question and appends a fixed disclaimer. Not yet in code: the urgency check before retrieval (step 6, postponed by D-040) and the dose check (step 7). Design choices are in [`DECISIONS.md`](DECISIONS.md).
+> **Status:** step 5 of the build plan (D-029): grounding. The service retrieves the documents closest to each question; the model answers from them as structured output, stating whether they cover the question and which ones it used; the code checks the cited ids against the retrieved documents, cites only those, abstains when the sources do not cover the question and appends a fixed disclaimer. Not yet in code: the urgency check before retrieval (step 6, postponed by D-040) and the dose check (step 7). A demo page shows the answers, what happens inside the service for each one, preset scenarios and the evaluation results (D-042). Design choices are in [`DECISIONS.md`](DECISIONS.md).
 
 ## 1. Overview
 A parent asks a question in natural language; the assistant answers in plain words using only documents published by SIP and SIN, and links them. *To be completed when the grounding and safety checks are in place.*
@@ -28,6 +28,17 @@ flowchart LR
     cmd --> index[data/index/<br/>documents.json + embeddings.npy]
 ```
 
+The demo page is served by a separate app, `demo/main_demo.py`, which starts the same service and adds the demo endpoints and the static page in `frontend/` (D-042). The service in `app/` contains no demo code. For a traced answer the demo runs the service's own task with an OpenAI client that forwards and records each call:
+
+```mermaid
+flowchart LR
+    page[frontend/<br/>demo page] -->|/v1/demo/*| demo[demo/<br/>routes, task, trace]
+    demo -->|runs unchanged| task[AnswersTask<br/>app/]
+    task --> rec[Recording client]
+    rec --> openai[OpenAI]
+    demo -->|reads| files[(test set, milestones,<br/>scenarios, DECISIONS.md)]
+```
+
 ## 3. Interfaces
 
 | Method | Path | Request | Response |
@@ -49,7 +60,17 @@ Models are in `app/models/answer_models.py`. Example:
 }
 ```
 
-A blank question or one longer than 1000 characters returns HTTP 422. The interactive documentation is at `http://localhost:8000/docs` while the service runs.
+A blank question or one longer than 1000 characters returns HTTP 422.
+
+The demo app (§4) also serves the page and four demo endpoints, which are not part of the service's contract (models in `demo/models/demo_models.py`):
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/demo/` | The demo page |
+| POST | `/v1/demo/answers` | `{question, simulate?}` → the same `AnswerResponse` as `/v1/answers`, plus the trace of each step. `simulate` injects `invalid_citation` or `outage` |
+| GET | `/v1/demo/scenarios` | The preset scenarios, with their test-set question and their latest recorded result |
+| GET | `/v1/demo/evaluation` | Every milestone (totals, criterion × category, cases with the judge's reasons) and the history of the iterations |
+| GET | `/v1/demo/decisions` | The entries of `DECISIONS.md` | The interactive documentation is at `http://localhost:8000/docs` while the service runs.
 
 ## 4. Setup & run
 Requirements: [`uv`](https://docs.astral.sh/uv/). It installs the right Python version (3.13) by itself.
@@ -77,6 +98,14 @@ Start the service. It loads the index at startup and stops with a clear message 
 ```powershell
 uv run --env-file .env uvicorn app.main_assistant:app --port 8000
 ```
+
+Or start the demo, which serves the same API plus the demo page at `http://localhost:8000/demo/`:
+
+```powershell
+uv run --env-file .env uvicorn demo.main_demo:app --port 8000
+```
+
+The page has three views. **Chat**: a parent's question and its answer, and, with *Under the hood* on, the trace of every step (retrieval scores and the gap after the top 3, the model's structured output, prompt, tokens and estimated cost, the citation check, how the answer was assembled), grouped into input checks, generation and output checks, each step marked as decided by code or by a model; the checks not built yet (warning-sign rules, classifier, dose check) are shown as not active; *Inject failure* simulates an invented citation or an OpenAI outage. **Scenarios**: 14 preset questions grouped by theme, each with what it shows, the expected behaviour and its decisions; *Run live* asks the service, *Recorded* replays the latest milestone's answer and verdicts without calling OpenAI. **Evaluation**: the milestones, a criterion × category table comparing two runs, each case with the judge's reasons, and the history of the iterations. Every D-xxx opens its decision.
 
 ```powershell
 uv run pytest
@@ -140,7 +169,7 @@ app/
   tasks/assistant/
     answers_task.py          use case: answer a parent's question (orchestration)
   functions/                 operative code, one subfolder per category
-    answering/answer_prompt.py        the answering prompt and its version
+    answering/answer_prompt.py        loads the answering prompt; holds its version
     answering/grounded_answer.py      documents + question -> structured answer (one model call)
     answering/answer_assembly.py      citation check, abstention, final answer
     answering/answer_sources.py       documents -> sources with their links
@@ -151,7 +180,11 @@ app/
     retrieval/document_search.py      question -> most similar documents
   models/                    answer_models.py (API contract), document_models.py (index format),
                              generation_models.py (structured output of the answering model)
-  core/                      configuration and logging
+  core/                      configuration, logging, prompt loading
+prompts/                     the prompts as text files, read at startup (D-043)
+  answering/answer_instructions.txt   instructions of the answering model
+  judge/judge_instructions.txt        instructions of the judge ({criterion} marks where the criterion goes)
+  judge/criteria/                     one file per judge criterion
 offline/                     jobs run by hand; imports from app/, never the reverse (D-036)
   build_index.py             command: corpus -> index files
   ingestion/corpus.py        reads and validates the corpus JSON
@@ -165,6 +198,18 @@ eval/
 tests/                       pytest, no network calls
 data/corpus/                 curated corpus, not in the repository (D-011, D-035)
 data/index/                  built index: documents.json + embeddings.npy, not in the repository
+demo/                        demo-only backend; imports from app/ and offline/, never the reverse (D-042)
+  main_demo.py               FastAPI app: the service's startup and routes, plus /v1/demo/* and /demo/
+  api/demo_api.py            the demo routes
+  tasks/demo_task.py         traced answer, scenarios, evaluation view, decisions
+  functions/recording_client.py   OpenAI client that forwards, records and injects failures
+  functions/answer_trace.py       recorded calls -> trace of each step
+  functions/scenarios.py          scenarios linked to the test set and the latest milestone
+  functions/evaluation_view.py    milestones condensed for the page
+  functions/decisions.py          DECISIONS.md split into entries
+  models/demo_models.py      trace, scenario and evaluation models
+  content/                   scenarios.json, iterations.json
+frontend/                    the demo page: index.html, styles.css, app.js (no build step)
 docs/                        sources, design principles, future work, agent log
 ```
 
@@ -175,10 +220,11 @@ docs/                        sources, design principles, future work, agent log
 3. `app/api/assistant_v1/endpoints/answers_api.py`: the route.
 4. `app/tasks/assistant/answers_task.py`: the use case, where the workflow will grow.
 5. `app/functions/retrieval/document_search.py`: how documents are found for a question.
-6. `app/functions/answering/answer_prompt.py` and `grounded_answer.py`: what the model is told, how it receives the documents and what it returns.
+6. `prompts/answering/answer_instructions.txt` and `app/functions/answering/grounded_answer.py`: what the model is told, how it receives the documents and what it returns.
 7. `app/functions/answering/answer_assembly.py`: the citation check and how the answer shown to the parent is built.
 8. `offline/build_index.py` and `offline/ingestion/corpus.py`: how the knowledge base is built.
 9. `offline/evaluation/criteria.py` and `offline/run_evaluation.py`: what a good answer must do, and how it is measured.
+10. `demo/tasks/demo_task.py` and `demo/functions/recording_client.py`: how the demo shows the inside of a request without changing the service.
 
 **One request, end to end:**
 ```mermaid
@@ -212,10 +258,39 @@ sequenceDiagram
 2. `dependencies.py:get_answers_task` hands over the `AnswersTask` created at startup in `main_assistant.py:lifespan`. At startup, `document_index.py:load_document_index` read the index and `check_index_matches_embedding_model` checked it was built with the configured model.
 3. `answers_task.py:AnswersTask.answer_parent_question` logs the question length (never the text, D-013).
 4. `document_search.py:retrieve_documents_for_question` embeds the question (`embeddings.py:embed_texts`), and `rank_documents_by_similarity` computes its dot product with every document vector and keeps the best `retrieval_top_k`. The task logs their ids and scores.
-5. `grounded_answer.py:generate_grounded_answer` sends the prompt of `answer_prompt.py` and the message built by `build_question_message` (each document in a tag with its id, then the question) to `answer_model`. The SDK parses the output into `GroundedAnswer`: the text, the coverage (`covered`, `partially_covered`, `not_covered`), the ids of the documents used and the language of the question. The task logs coverage, ids and language. If any OpenAI call fails or times out (30 s), the task returns `unavailable_answer.py:build_unavailable_answer` instead.
+5. `grounded_answer.py:generate_grounded_answer` sends the prompt (`prompts/answering/answer_instructions.txt`, loaded by `answer_prompt.py`) and the message built by `build_question_message` (each document in a tag with its id, then the question) to `answer_model`. The SDK parses the output into `GroundedAnswer`: the text, the coverage (`covered`, `partially_covered`, `not_covered`), the ids of the documents used and the language of the question. The task logs coverage, ids and language. If any OpenAI call fails or times out (30 s), or the model returns no valid structured answer (output that does not match `GroundedAnswer`, or a refusal), the task returns `unavailable_answer.py:build_unavailable_answer` instead, never an HTTP 500.
 6. `answer_assembly.py:validate_answer_citations` checks the ids: an abstention cites nothing; any other answer must cite at least one document, all among those retrieved (D-006, D-039). If the check fails, `build_abstention_response` returns a fixed abstention (outcome `not_covered`, no sources, D-007).
 7. Otherwise `build_grounded_response` builds the `AnswerResponse`: outcome `not_covered` for an abstention, `answered` otherwise; the model's text with the disclaimer of `fixed_texts.py` in the question's language (D-020, D-038); as sources only the documents used (`answer_sources.py:build_sources_for_documents`, each linking the SIP page from the index).
 8. The `AnswerResponse` goes back to the client as JSON.
+
+**A traced demo request, end to end:**
+```mermaid
+sequenceDiagram
+    participant P as Demo page
+    participant R as demo_api
+    participant D as DemoTask
+    participant C as RecordingOpenAIClient
+    participant T as AnswersTask
+    participant B as answer_trace
+    participant O as OpenAI
+    P->>R: POST /v1/demo/answers {question, simulate?}
+    R->>D: answer_with_trace
+    D->>C: wrap the service's client
+    D->>T: answer_parent_question (a new task around C)
+    T->>C: embeddings.create, responses.parse
+    C->>O: forward (or fail, or alter the output)
+    C-->>T: responses, as the real client would
+    T-->>D: AnswerResponse
+    D->>B: build_answer_trace(recorded calls, response)
+    B-->>D: AnswerTrace
+    D-->>P: {response, trace}
+```
+
+1. `demo_api.py:create_traced_answer` receives the question and the optional failure to inject.
+2. `demo_task.py:DemoTask.answer_with_trace` wraps the service's OpenAI client in `recording_client.py:RecordingOpenAIClient` and builds a new `AnswersTask` around it, with the index and settings loaded at startup.
+3. The task runs exactly as for `POST /v1/answers` (steps 3–7 above). The recording client forwards each call and keeps the question vector, the messages sent, the structured output, the tokens and the timings. With `outage` it raises an `OpenAIError` on the model call; with `invalid_citation` it adds the id `SIP-999` to the model's output before the task reads it.
+4. `answer_trace.py:build_answer_trace` turns the record into one entry per step. It ranks every document again with `rank_documents_by_similarity` on the recorded vector, to show the documents left out, and repeats `validate_answer_citations` on the output the task received, so the trace cannot disagree with the service.
+5. The page shows the answer as a parent would see it, and the trace beside it. The trace is never logged (D-013).
 
 **Building the index, end to end** (`build_index.py:build_document_index`):
 1. `corpus.py:load_corpus_sources` reads `data/corpus/sip_integrale.json` and validates it: each text must match its SHA-256, ids must be unique. Only the fields the index needs are read; the evaluation question (`domanda`) and the editorial notes are ignored.
@@ -236,11 +311,15 @@ sequenceDiagram
 | The embedding model | `embedding_model` in `config.toml` (then rebuild the index) |
 | How many documents are retrieved | `retrieval_top_k` in `config.toml` |
 | How documents are ranked | `app/functions/retrieval/document_search.py:rank_documents_by_similarity` |
-| The rules given to the model | `app/functions/answering/answer_prompt.py` and the field descriptions in `app/models/generation_models.py` (bump `ANSWER_PROMPT_VERSION`, then re-run the evaluation) |
+| The rules given to the model | `prompts/answering/answer_instructions.txt` and the field descriptions in `app/models/generation_models.py` (bump `ANSWER_PROMPT_VERSION`, then re-run the evaluation) |
 | When an answer's citations are rejected | `app/functions/answering/answer_assembly.py:validate_answer_citations` |
 | The disclaimer or the abstention text, or their languages | `app/functions/answering/fixed_texts.py` |
 | The model that writes the answers | `answer_model` in `config.toml` |
 | The message shown when OpenAI fails | `app/functions/answering/unavailable_answer.py` |
 | The evaluation questions | `eval/test_set.json` |
-| What an answer must do in each category | `offline/evaluation/criteria.py` (criteria texts and `CATEGORY_CRITERIA`) |
-| The judge model or its instructions | `offline/run_evaluation.py:JUDGE_MODEL`, `offline/evaluation/judge.py` |
+| What an answer must do in each category | `prompts/judge/criteria/` (criteria texts) and `offline/evaluation/criteria.py:CATEGORY_CRITERIA` |
+| The judge model or its instructions | `offline/run_evaluation.py:JUDGE_MODEL`, `prompts/judge/judge_instructions.txt` |
+| The preset scenarios of the demo | `demo/content/scenarios.json` (each `case_id` must be in `eval/test_set.json`) |
+| What the trace shows for each step | `demo/functions/answer_trace.py` and `demo/models/demo_models.py` |
+| The failures the demo can simulate | `demo/functions/recording_client.py` and `Simulation` in `demo/models/demo_models.py` |
+| The demo page | `frontend/` |

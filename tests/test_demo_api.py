@@ -1,0 +1,61 @@
+"""Tests of the demo endpoints: the trace matches the service, simulated failures, scenarios."""
+
+from fastapi.testclient import TestClient
+
+from app.functions.answering.fixed_texts import ABSTENTION_BY_LANGUAGE, add_disclaimer
+from demo.functions.recording_client import INVENTED_DOCUMENT_ID
+
+QUESTION = "Cos'è l'otite?"
+
+
+def test_traced_answer_matches_the_public_endpoint(demo_client: TestClient) -> None:
+    public = demo_client.post("/v1/answers", json={"question": QUESTION}).json()
+
+    response = demo_client.post("/v1/demo/answers", json={"question": QUESTION})
+
+    assert response.status_code == 200
+    body = response.json()
+    # Same service code, same fake model: the demo answer is the public one.
+    assert body["response"] == public
+    trace = body["trace"]
+    # Both documents are retrieved (top 3 of 2), best first; only doc-b, the one the
+    # fake model used, is cited.
+    documents = trace["retrieval"]["documents"]
+    assert [document["id"] for document in documents] == ["doc-b", "doc-a"]
+    assert [document["cited"] for document in documents] == [True, False]
+    assert trace["model"]["model_output"]["used_document_ids"] == ["doc-b"]
+    assert trace["citation_check"]["passed"] is True
+    # Checks not built yet are shown, but reported as not active.
+    assert trace["input_classification"] == "not_active"
+
+
+def test_simulated_invalid_citation_returns_the_fixed_abstention(demo_client: TestClient) -> None:
+    response = demo_client.post(
+        "/v1/demo/answers", json={"question": QUESTION, "simulate": "invalid_citation"}
+    )
+
+    body = response.json()
+    assert body["response"]["outcome"] == "not_covered"
+    assert body["response"]["text"] == add_disclaimer(ABSTENTION_BY_LANGUAGE["it"], "it")
+    assert body["response"]["sources"] == []
+    checks = body["trace"]["citation_check"]["checks"]
+    assert {"document_id": INVENTED_DOCUMENT_ID, "retrieved": False} in checks
+    assert body["trace"]["citation_check"]["passed"] is False
+
+
+def test_simulated_outage_returns_unavailable(demo_client: TestClient) -> None:
+    response = demo_client.post("/v1/demo/answers", json={"question": QUESTION, "simulate": "outage"})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["response"]["outcome"] == "unavailable"
+    assert body["trace"]["model"]["status"] == "failed"
+
+
+def test_every_scenario_has_a_question(demo_client: TestClient) -> None:
+    # Reads the real scenarios, test set and milestones: a scenario pointing to a
+    # missing case would fail here.
+    response = demo_client.get("/v1/demo/scenarios")
+
+    assert response.status_code == 200
+    assert all(scenario["question"] for scenario in response.json())

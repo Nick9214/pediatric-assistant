@@ -61,6 +61,9 @@ def generate_grounded_answer(
 
     Raises:
         openai.OpenAIError: If the call fails or times out.
+        ValueError: If the output is not a valid `GroundedAnswer` (the SDK raises
+            `pydantic.ValidationError`, a ValueError) or is missing, e.g. because
+            the model refused to answer.
     """
     response = client.responses.parse(
         model=answer_model,
@@ -70,4 +73,7 @@ def generate_grounded_answer(
         ],
         text_format=GroundedAnswer,
     )
+    # A refusal comes back as a refusal item instead of text, so nothing is parsed.
+    if response.output_parsed is None:
+        raise ValueError("The model returned no structured answer.")
     return response.output_parsed

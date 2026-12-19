@@ -122,7 +122,7 @@
 | LLM access / orchestration | OpenAI Python SDK directly, no LangChain for now (D-001) |
 | Data modelling & validation | Pydantic v2 — API schemas, structured LLM outputs, settings |
 | Retrieval / index | Local curated index built offline (D-003); OpenAI embeddings, large model for now (D-023, D-031); in-memory numpy index (D-024) |
-| Frontend | *To be decided — see `DECISIONS.md`* |
+| Frontend | Static HTML, CSS and JavaScript page in `frontend/`, no build step, served with the demo endpoints by `demo/main_demo.py` (D-042) |
 | Tests | pytest |
 
 - Do not introduce alternative frameworks for the same purpose without asking.
@@ -147,6 +147,8 @@ Organise the code by role, in a package `app/` at the repository root (imports `
 | `app/tasks/<service>/` | `<topic>_task.py`, same name as the route module | Public methods are the use cases called by the routes; they orchestrate functions, they do not implement logic. |
 | `app/functions/<category>/` | Operative code in one subfolder per category (`answering/`, `ingestion/`, `retrieval/`, ...): module-level functions grouped by topic, connectors to other services | Never flat: a new module goes in the subfolder of its category. Classes only when a library requires them. |
 | `offline/` | Offline jobs: `<command>.py` entry points run as `python -m offline.<command>`, their code in category subfolders (`offline/ingestion/`) | Commands orchestrate like a task does. Imports from `app/` (index models, embeddings, index files); `app/` never imports from here (D-036). |
+| `demo/` | Demo-only backend: entry point `main_demo.py` and `api/`, `tasks/`, `functions/`, `models/`, `content/` laid out as in `app/` | Serves the demo page and its endpoints (traced answer, scenarios, evaluation view, decisions). Imports from `app/` and `offline/`; neither imports from here. Never re-implements the answer workflow: it runs `AnswersTask` unchanged (D-042). |
+| `frontend/` | The demo page: `index.html`, `styles.css`, `app.js` | Static files only, no Python. Calls the endpoints of `demo/`. |
 | `app/models/` | Pydantic models, one file per area (`<area>_models.py`), re-exported by `models/__init__.py` | No logic beyond field validation. |
 | `app/core/` | Configuration, logging, exceptions | Infrastructure shared by every service. |
 
