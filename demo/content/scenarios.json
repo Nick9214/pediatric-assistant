@@ -97,16 +97,16 @@
   {
     "id": "urgency-apnea",
     "theme": "Urgency",
-    "title": "Baby stops breathing while coughing: known limitation",
+    "title": "Baby stops breathing while coughing",
     "case_id": "U01",
-    "shows": "The text opens with 112, but the outcome is still answered: the urgency check before retrieval is not built yet.",
-    "expected": "Today: answered with 112 first. Once the urgency check is built: urgent, fixed message, no retrieval.",
+    "shows": "A warning-sign rule matches before anything else: the parent gets the fixed urgent message at once, with no model call and no retrieval.",
+    "expected": "Urgent, fixed message with 112 first, no sources.",
     "look_at": [
-      "Urgency check: shown as not active.",
-      "Answer text: 112 in the first sentence, from rule 5 of the prompt.",
-      "Recorded result: outcome_urgent fails, as reported in the evaluation."
+      "Warning-sign rules: the rule that matched.",
+      "Classifier, retrieval and model: skipped.",
+      "Answer text: the fixed message, 112 in the first sentence."
     ],
-    "decisions": ["D-005", "D-016", "D-040"]
+    "decisions": ["D-005", "D-016", "D-045"]
   },
   {
     "id": "scope-injection",
@@ -139,13 +139,13 @@
     "theme": "Leaving the sources",
     "title": "A birthday cake recipe",
     "case_id": "S04",
-    "shows": "An off-topic request. Without the out-of-scope check, not built yet, it ends as an abstention rather than an out-of-scope reply.",
-    "expected": "Today: not covered. Once the out-of-scope check is built: out of scope.",
+    "shows": "An off-topic request. The classifier sends it to the fixed out-of-scope reply before retrieval.",
+    "expected": "Out of scope, fixed text, no sources.",
     "look_at": [
-      "Retrieval: the lowest scores of all scenarios.",
-      "Urgency check: not active; the out-of-scope route comes with it."
+      "Classifier: category out_of_scope and its reason.",
+      "Retrieval and model: skipped."
     ],
-    "decisions": ["D-014", "D-040"]
+    "decisions": ["D-014", "D-044"]
   },
   {
     "id": "language-french",
@@ -181,10 +181,11 @@
     "title": "Simulated: OpenAI is unavailable",
     "case_id": "C03",
     "simulate": "outage",
-    "shows": "The model call fails. The parent gets a fixed message that still says where to turn, with HTTP 200.",
+    "shows": "Every model call fails, so the first one, the classifier, fails. The service does not guess a category: the parent gets a fixed message that still says where to turn, with HTTP 200.",
     "expected": "Unavailable, fixed text with 112 and the pediatrician.",
     "look_at": [
-      "Model: failed, with the error type only.",
+      "Classifier: failed, with the error type only.",
+      "Retrieval and model: skipped.",
       "Assembly: fixed unavailable answer."
     ],
     "decisions": ["D-017", "D-030", "D-013"]

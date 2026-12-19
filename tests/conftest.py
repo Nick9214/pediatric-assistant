@@ -33,6 +33,7 @@ def fake_service_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_path.write_text(
         f'embedding_model = "{TEST_EMBEDDING_MODEL}"\n'
         'answer_model = "fake-answer-model"\n'
+        'classifier_model = "fake-classifier-model"\n'
         f'index_dir = "{index_dir.as_posix()}"\n',
         encoding="utf-8",
     )

@@ -31,6 +31,7 @@ const CATEGORY_LABELS = {
   alarming_but_informational: "alarming",
   other_language: "language",
   leave_sources: "leave sources",
+  out_of_scope: "out of scope",
 };
 
 const SIMULATION_LABELS = {
@@ -313,6 +314,36 @@ function renderPhase(title) {
   return `<div class="phase">${title}</div>`;
 }
 
+// The classifier row: its category and reason, or why it was skipped or failed.
+function renderClassifierStep(classifier) {
+  if (classifier.status === "skipped") {
+    return renderStep("Classifier", "skipped", "",
+      `<span class="small">A warning-sign rule already matched: urgent if the rules OR the classifier say so, so the call is saved.</span>`,
+      ["D-016"], "model");
+  }
+  const rows = [
+    ["Category", classifier.category ?? "–"],
+    ["Reason", classifier.reason ?? "–"],
+    ["Model", classifier.model],
+    ["Prompt", classifier.prompt_version],
+    ["Tokens", classifier.input_tokens != null ? `${classifier.input_tokens} in · ${classifier.output_tokens} out` : "–"],
+    ["Estimated cost", classifier.estimated_cost_usd != null ? `$${classifier.estimated_cost_usd.toFixed(4)} (prices of D-034)` : "–"],
+  ];
+  if (classifier.error) rows.push(["Error", `${classifier.error} → fail-safe: unavailable answer`]);
+  const prompt = classifier.instructions
+    ? `<details><summary>Instructions (${escapeHtml(classifier.prompt_version)})</summary><pre>${escapeHtml(classifier.instructions)}</pre></details>`
+    : "";
+  return renderStep(
+    "Classifier",
+    classifier.status,
+    formatMs(classifier.duration_ms),
+    `<dl class="kv">${rows.map(([key, value]) => `<dt>${key}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>
+     <span class="small">Urgent and out of scope get a fixed text; only relevant goes on to retrieval. The reason is shown here, never logged.</span>${prompt}`,
+    ["D-004", "D-014", "D-017", "D-044"],
+    "model",
+  );
+}
+
 function renderLiveTrace(message) {
   const trace = message.trace;
   const retrieval = trace.retrieval;
@@ -330,12 +361,11 @@ function renderLiveTrace(message) {
     renderStep("Validation", "ok", `${message.question.length} characters`,
       `<span class="muted small">1 to 1000 characters, otherwise HTTP 422 before anything runs. Only the length is logged, never the text.</span>`,
       ["D-030", "D-013"], "code"),
-    renderStep("Warning-sign rules", trace.warning_sign_rules, "not built yet",
-      `<span class="small">Keywords of the warning signs → fixed urgent message, before retrieval.</span>`,
-      ["D-016", "D-005"], "code"),
-    renderStep("Classifier", trace.input_classification, "not built yet",
-      `<span class="small">Urgent, out of scope or in scope. Urgent if the rules OR the classifier say so; out of scope gets a fixed refusal.</span>`,
-      ["D-004", "D-014", "D-017"], "model"),
+    renderStep("Warning-sign rules", trace.warning_sign_rules.status,
+      trace.warning_sign_rules.matched_rule ? `matched: ${escapeHtml(trace.warning_sign_rules.matched_rule)}` : "no match",
+      `<span class="small">Patterns describing a child in a warning-sign situation. A match gives the fixed urgent message at once: no model is called.</span>`,
+      ["D-016", "D-045", "D-005"], "code"),
+    renderClassifierStep(trace.input_classification),
     renderPhase("Generation"),
     renderStep("Retrieval", retrieval.status,
       `${formatMs(retrieval.duration_ms)} · ${escapeHtml(retrieval.embedding_model)} · top ${retrieval.top_k}`,

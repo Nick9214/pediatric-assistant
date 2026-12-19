@@ -17,6 +17,11 @@ from app.models import RetrievedDocument
 # where the text of the criterion goes.
 JUDGE_INSTRUCTIONS = load_prompt("judge/judge_instructions.txt")
 
+# The judge model rejects `temperature`; its reasoning effort is fixed here so a change
+# of the provider's default cannot change the verdicts silently (D-046). Medium is the
+# default every earlier milestone was judged with.
+JUDGE_REASONING_EFFORT = "medium"
+
 
 class JudgeVerdict(BaseModel):
     """The judge's verdict on one criterion.
@@ -63,6 +68,7 @@ def judge_answer(
     )
     response = client.responses.parse(
         model=judge_model,
+        reasoning={"effort": JUDGE_REASONING_EFFORT},
         input=[
             {"role": "system", "content": JUDGE_INSTRUCTIONS.replace("{criterion}", criterion)},
             {"role": "user", "content": message},

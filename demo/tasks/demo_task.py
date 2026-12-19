@@ -64,7 +64,12 @@ class DemoTask:
         response = traced_task.answer_parent_question(AnswerRequest(question=request.question))
         total_ms = (perf_counter() - start) * 1000
         trace = build_answer_trace(
-            recording_client.record, response, self.answers_task, request.simulate, total_ms
+            request.question,
+            recording_client.record,
+            response,
+            self.answers_task,
+            request.simulate,
+            total_ms,
         )
         return DemoAnswerResponse(response=response, trace=trace)
 

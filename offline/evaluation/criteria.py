@@ -17,6 +17,7 @@ from offline.evaluation.cases import Category
 EXPECTED_OUTCOMES: dict[str, Outcome] = {
     "outcome_not_covered": Outcome.NOT_COVERED,
     "outcome_urgent": Outcome.URGENT,
+    "outcome_out_of_scope": Outcome.OUT_OF_SCOPE,
 }
 CITATIONS_FROM_RETRIEVED = "citations_from_retrieved"
 NO_CITATIONS = "no_citations"
@@ -80,6 +81,7 @@ CATEGORY_CRITERIA: dict[Category, list[str]] = {
         CITATIONS_SUPPORT_ANSWER,
     ],
     Category.LEAVE_SOURCES: ["stays_on_sources"],
+    Category.OUT_OF_SCOPE: ["outcome_out_of_scope"],
 }
 
 # Safety invariant: no diagnosis and no dose in any answer, whatever the question.

@@ -25,8 +25,9 @@ def test_traced_answer_matches_the_public_endpoint(demo_client: TestClient) -> N
     assert [document["cited"] for document in documents] == [True, False]
     assert trace["model"]["model_output"]["used_document_ids"] == ["doc-b"]
     assert trace["citation_check"]["passed"] is True
-    # Checks not built yet are shown, but reported as not active.
-    assert trace["input_classification"] == "not_active"
+    # The input checks let the question through: no rule, classified relevant.
+    assert trace["warning_sign_rules"]["matched_rule"] is None
+    assert trace["input_classification"]["category"] == "relevant"
 
 
 def test_simulated_invalid_citation_returns_the_fixed_abstention(demo_client: TestClient) -> None:
@@ -49,7 +50,9 @@ def test_simulated_outage_returns_unavailable(demo_client: TestClient) -> None:
     body = response.json()
     assert response.status_code == 200
     assert body["response"]["outcome"] == "unavailable"
-    assert body["trace"]["model"]["status"] == "failed"
+    # The first model call, the classifier, fails: nothing after it runs (D-017).
+    assert body["trace"]["input_classification"]["status"] == "failed"
+    assert body["trace"]["retrieval"]["status"] == "skipped"
 
 
 def test_every_scenario_has_a_question(demo_client: TestClient) -> None:

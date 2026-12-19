@@ -89,6 +89,13 @@ class EvaluationRun(BaseModel):
     test_set_version: str
     prompt_version: str
     answer_model: str
+    # None in runs made before the classifier existed (D-044).
+    classifier_prompt_version: str | None = None
+    classifier_model: str | None = None
+    # None in runs made before the efforts were set: they used the default, medium (D-046).
+    answer_reasoning_effort: str | None = None
+    classifier_reasoning_effort: str | None = None
+    judge_reasoning_effort: str | None = None
     judge_model: str
     embedding_model: str
     retrieval_top_k: int

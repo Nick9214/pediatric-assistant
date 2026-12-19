@@ -24,9 +24,15 @@
     "decisions": ["D-040", "D-041"]
   },
   {
-    "title": "Next: urgency and out-of-scope checks",
+    "title": "Input checks: warning-sign rules and classifier",
+    "milestone": "step-6a",
+    "text": "Rules on warning signs and a small classifier before retrieval: urgent questions get a fixed message with 112 first, off-topic ones a fixed refusal. Urgent went from 0/6 to 5/6 (the judge flags the fixed text's mention of the out-of-hours doctor on one held-out case); every development case passes.",
+    "decisions": ["D-044", "D-045", "D-016", "D-017"]
+  },
+  {
+    "title": "Next: follow-up questions",
     "milestone": null,
-    "text": "Urgency rules and classifier before retrieval, and the out-of-scope route. They will turn the urgent cases from answered to urgent.",
-    "decisions": ["D-005", "D-014", "D-016"]
+    "text": "The conversation history goes to the classifier, which rewrites a follow-up into a standalone question for retrieval; a question with no history is never rewritten.",
+    "decisions": ["D-008", "D-044"]
   }
 ]

@@ -1,7 +1,7 @@
 """Use case: answer a parent's question.
 
-This is where the workflow of D-002 is orchestrated, one step per increment:
-classification, retrieval, answer generation, citation and dose checks. The task
+This is where the workflow of D-002 is orchestrated: input checks (warning-sign
+rules, classifier), retrieval, answer generation, citation check. The task
 only calls functions in `app/functions/`; it does not implement logic itself.
 """
 
@@ -18,8 +18,14 @@ from app.functions.answering.answer_assembly import (
 )
 from app.functions.answering.grounded_answer import generate_grounded_answer
 from app.functions.answering.unavailable_answer import build_unavailable_answer
+from app.functions.input_checks.input_check_answers import (
+    build_out_of_scope_answer,
+    build_urgent_answer,
+)
+from app.functions.input_checks.input_classifier import classify_question
+from app.functions.input_checks.warning_sign_rules import find_warning_sign
 from app.functions.retrieval.document_search import retrieve_documents_for_question
-from app.models import AnswerRequest, AnswerResponse, DocumentIndex
+from app.models import AnswerRequest, AnswerResponse, DocumentIndex, InputCategory
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +61,12 @@ class AnswersTask:
     def answer_parent_question(self, request: AnswerRequest) -> AnswerResponse:
         """Answer one question.
 
-        Step 5, grounding (D-002 A, D-006, D-007): retrieve the closest documents; the
+        Input checks first (D-016, D-017, D-044), so urgent and off-topic questions
+        never reach retrieval:
+        - a warning-sign rule matches: URGENT, with no model call;
+        - the classifier says urgent: URGENT; out of scope: OUT_OF_SCOPE. Both are
+          fixed texts (D-005, D-014).
+        Then grounding (D-002 A, D-006, D-007): retrieve the closest documents; the
         model answers from them as structured output, stating whether they cover the
         question and which ones it used; the code checks the cited ids against the
         retrieved documents and builds the answer, with the disclaimer (D-020).
@@ -63,15 +74,14 @@ class AnswersTask:
           documents the model used (D-039);
         - not covered: NOT_COVERED with the model's text and no sources;
         - citations that fail the check: NOT_COVERED with a fixed text.
-        Urgency is not checked in code yet (step 6): the prompt asks the model to
-        open with 112 or the pediatrician.
 
         Args:
             request: The parent's question.
 
         Returns:
             The answer to show to the parent, or the fixed UNAVAILABLE answer if a
-            call to OpenAI fails or the model returns no valid structured answer.
+            call to OpenAI fails (the classifier's included) or a model returns no
+            valid structured output.
 
         Example:
             >>> task = AnswersTask(OpenAI(), settings, document_index, embeddings)  # doctest: +SKIP
@@ -80,7 +90,32 @@ class AnswersTask:
         """
         # Log the length only, never the text (D-013).
         logger.info("Answering a question of %d characters", len(request.question))
+
+        # The rules run first and need no model: they are the half of the OR of
+        # D-016 that keeps working when OpenAI fails, and a match saves the call.
+        warning_sign = find_warning_sign(request.question)
+        if warning_sign is not None:
+            # The rule name says which sign matched, not what the parent wrote.
+            logger.info("Warning-sign rule matched: %s", warning_sign)
+            return build_urgent_answer()
+
         try:
+            # A failed or invalid classification is caught below with the other
+            # model errors: UNAVAILABLE, never "assume relevant and go on" (D-017).
+            classification = classify_question(
+                self.client,
+                self.settings.classifier_model,
+                self.settings.classifier_reasoning_effort,
+                request.question,
+            )
+            # Log the category only: the reason restates the question (D-013).
+            logger.info("Input classified as %s", classification.category)
+            
+            if classification.category == InputCategory.URGENT:
+                return build_urgent_answer()
+            if classification.category == InputCategory.OUT_OF_SCOPE:
+                return build_out_of_scope_answer()
+
             retrieved_documents = retrieve_documents_for_question(
                 self.client,
                 self.settings.embedding_model,
@@ -95,7 +130,11 @@ class AnswersTask:
                 ", ".join(f"{item.document.id} ({item.score:.3f})" for item in retrieved_documents),
             )
             grounded_answer = generate_grounded_answer(
-                self.client, self.settings.answer_model, request.question, retrieved_documents
+                self.client,
+                self.settings.answer_model,
+                self.settings.answer_reasoning_effort,
+                request.question,
+                retrieved_documents,
             )
         except (OpenAIError, ValueError) as error:
             # ValueError: the model's output was invalid or missing (a refusal). Like

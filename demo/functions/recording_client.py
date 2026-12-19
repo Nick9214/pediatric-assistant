@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 from openai import OpenAI, OpenAIError
 
+from app.models import GroundedAnswer
 from demo.models.demo_models import Simulation
 
 # An id that is in no corpus: citing it is what a model inventing a source would do.
@@ -33,13 +34,16 @@ class RecordedEmbeddingCall:
 
 @dataclass
 class RecordedAnswerCall:
-    """One structured-output call, as sent and as returned.
+    """One structured-output call (classifier or answer model), as sent and as returned.
 
-    `model_output` is what the model returned; `output_seen_by_code` is what the
-    service received, different only when a failure was injected.
+    `output_format` is the name of the Pydantic model asked for, which tells the
+    classifier call from the answer call. `model_output` is what the model
+    returned; `output_seen_by_code` is what the service received, different only
+    when a failure was injected.
     """
 
     model: str
+    output_format: str
     messages: list[dict[str, str]]
     duration_ms: float | None = None
     model_output: Any = None
@@ -94,14 +98,14 @@ class RecordingOpenAIClient:
         return response
 
     def parse_response(
-        self, model: str, input: list[dict[str, str]], text_format: type
+        self, model: str, input: list[dict[str, str]], text_format: type, **options: Any
     ) -> Any:
         """Forward a structured-output call, or fail it, and record what happened.
 
         Raises:
             openai.OpenAIError: When an outage is simulated, or the real call fails.
         """
-        call = RecordedAnswerCall(model=model, messages=input)
+        call = RecordedAnswerCall(model=model, output_format=text_format.__name__, messages=input)
         self.record.answer_calls.append(call)
         if self.simulate == Simulation.OUTAGE:
             call.error = "Simulated outage"
@@ -110,8 +114,9 @@ class RecordingOpenAIClient:
 
         start = perf_counter()
         try:
+            # `options` carries the other request settings, e.g. the reasoning effort.
             response = self.client.responses.parse(
-                model=model, input=input, text_format=text_format
+                model=model, input=input, text_format=text_format, **options
             )
         except (OpenAIError, ValueError) as error:
             # ValueError: the SDK could not parse the output into the model.
@@ -127,7 +132,9 @@ class RecordingOpenAIClient:
         if response.output_parsed is None:
             # A refusal: the service will return the UNAVAILABLE answer.
             call.error = "No structured output (refusal)"
-        elif self.simulate == Simulation.INVALID_CITATION:
+        elif self.simulate == Simulation.INVALID_CITATION and isinstance(
+            response.output_parsed, GroundedAnswer
+        ):
             # Add a citation to a document that was not retrieved; the service reads
             # only `output_parsed`, so a minimal response object is enough.
             altered = response.output_parsed.model_copy(

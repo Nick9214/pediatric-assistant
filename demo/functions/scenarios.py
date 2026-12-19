@@ -9,7 +9,7 @@ latest milestone, so the page can replay it without calling OpenAI.
 import json
 from pathlib import Path
 
-from demo.functions.evaluation_view import load_milestone_runs
+from demo.functions.evaluation_view import describe_prompt_versions, load_milestone_runs
 from demo.models.demo_models import RecordedResult, Scenario
 from offline.evaluation.cases import TEST_SET_PATH, load_test_set
 from offline.evaluation.milestones import MILESTONES_DIR
@@ -69,7 +69,7 @@ def load_scenarios(
             # A simulated failure was never evaluated: its recorded answer would mislead.
             if scenario.case_id in latest_cases and scenario.simulate is None:
                 scenario.recorded = build_recorded_result(
-                    latest_name, latest_run.prompt_version, latest_cases[scenario.case_id]
+                    latest_name, describe_prompt_versions(latest_run), latest_cases[scenario.case_id]
                 )
         elif not scenario.question:
             raise ValueError(f"Scenario {scenario.id}: it needs a case_id or a question.")

@@ -21,7 +21,10 @@ def test_code_and_judge_criteria_are_scored_and_summarised(tmp_path: Path) -> No
     # Fake index: the question vector [0, 1] is closest to doc-b, then doc-a.
     client = FakeOpenAIClient()
     settings = AssistantSettings(
-        embedding_model="fake-model", answer_model="fake-answer-model", index_dir=tmp_path
+        embedding_model="fake-model",
+        answer_model="fake-answer-model",
+        classifier_model="fake-classifier-model",
+        index_dir=tmp_path,
     )
     task = AnswersTask(
         client,

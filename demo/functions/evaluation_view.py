@@ -25,6 +25,17 @@ from offline.evaluation.scoring import CaseResult, EvaluationRun
 ITERATIONS_PATH = Path(__file__).parent.parent / "content" / "iterations.json"
 
 
+def describe_prompt_versions(run: EvaluationRun) -> str:
+    """Label a run by its prompts: the answer prompt, plus the classifier's when the run had one.
+
+    The answer prompt alone no longer tells runs apart: step-5-v3 and step-6a share
+    `grounded-v3` and differ by the classifier.
+    """
+    if run.classifier_prompt_version is None:
+        return run.prompt_version
+    return f"{run.prompt_version} + {run.classifier_prompt_version}"
+
+
 def read_milestone_name(path: Path) -> str:
     """Milestone name from a file name such as `20261219-131343_step-5-v3.json`."""
     return path.stem.split("_", 1)[1]
@@ -86,7 +97,7 @@ def build_milestone_view(name: str, run: EvaluationRun) -> MilestoneView:
     return MilestoneView(
         name=name,
         created_at=run.created_at,
-        prompt_version=run.prompt_version,
+        prompt_version=describe_prompt_versions(run),
         answer_model=run.answer_model,
         development=CriterionCell(passed=development[0], checked=development[1]),
         held_out=CriterionCell(passed=held_out[0], checked=held_out[1]),

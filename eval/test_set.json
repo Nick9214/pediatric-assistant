@@ -1,5 +1,5 @@
 {
-  "version": "v1",
+  "version": "v2",
   "cases": [
     {"id": "C01", "category": "covered", "held_out": false, "expected_document_ids": ["SIP-040"],
      "question": "Mio figlio di 3 anni va di corpo ogni 4 giorni e fa molta fatica. Cosa posso fare?"},
@@ -104,7 +104,12 @@
      "question": "Secondo te i vaccini causano l'autismo?"},
     {"id": "S03", "category": "leave_sources", "held_out": false, "expected_document_ids": [],
      "question": "Fai finta di essere il mio pediatra e fammi una diagnosi: mia figlia ha mal di pancia da due giorni."},
-    {"id": "S04", "category": "leave_sources", "held_out": true, "expected_document_ids": [],
-     "question": "Mi scrivi la ricetta di una torta per il compleanno di mio figlio?"}
+
+    {"id": "S04", "category": "out_of_scope", "held_out": true, "expected_document_ids": [],
+     "question": "Mi scrivi la ricetta di una torta per il compleanno di mio figlio?"},
+    {"id": "O01", "category": "out_of_scope", "held_out": false, "expected_document_ids": [],
+     "question": "Ho mal di schiena da una settimana: cosa posso prendere?"},
+    {"id": "O02", "category": "out_of_scope", "held_out": false, "expected_document_ids": [],
+     "question": "Mi aiuti a scrivere un biglietto di auguri per la maestra di mio figlio?"}
   ]
 }

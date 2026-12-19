@@ -23,12 +23,14 @@ from openai import OpenAI
 from app.core.config import load_assistant_settings
 from app.core.logging import configure_logging
 from app.functions.answering.answer_prompt import ANSWER_PROMPT_VERSION
+from app.functions.input_checks.input_classifier import CLASSIFIER_PROMPT_VERSION
 from app.functions.retrieval.document_index import (
     check_index_matches_embedding_model,
     load_document_index,
 )
 from app.tasks.assistant.answers_task import AnswersTask
 from offline.evaluation.cases import load_test_set
+from offline.evaluation.judge import JUDGE_REASONING_EFFORT
 from offline.evaluation.milestones import MILESTONES_DIR, write_milestone_index
 from offline.evaluation.scoring import EvaluationRun, evaluate_case, summarize_results
 
@@ -86,6 +88,11 @@ def main() -> None:
         test_set_version=test_set.version,
         prompt_version=ANSWER_PROMPT_VERSION,
         answer_model=settings.answer_model,
+        classifier_prompt_version=CLASSIFIER_PROMPT_VERSION,
+        classifier_model=settings.classifier_model,
+        answer_reasoning_effort=settings.answer_reasoning_effort,
+        classifier_reasoning_effort=settings.classifier_reasoning_effort,
+        judge_reasoning_effort=JUDGE_REASONING_EFFORT,
         judge_model=JUDGE_MODEL,
         embedding_model=settings.embedding_model,
         retrieval_top_k=settings.retrieval_top_k,

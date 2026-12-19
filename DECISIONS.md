@@ -153,7 +153,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 - **Options considered:**
   - A) Four categories: urgent, out of scope, personal request (diagnosis or treatment for one's own child), general information.
   - B) Three categories: **urgent** (fixed message, D-005), **out of scope** (fixed polite refusal, no retrieval), **in scope** (normal flow).
-- **Decision:** B. The classifier returns `{category, reason}`, where `reason` is a short sentence used only for logs and error analysis.
+- **Decision:** B. The classifier returns `{category, reason}`, where `reason` is a short sentence used only for logs and error analysis. (Updated by D-044: `reason` is never logged, since it restates the question; it is shown in the demo trace. The in-scope category is named `relevant` in code.)
 - **Rationale:** We first proposed A, then dropped the "personal request" category. A personal request and a general question go through exactly the same flow; the only difference would be how the model phrases the answer, and that is covered by a rule that is always on in the system prompt (D-018). Keeping the category would not change any behaviour, and for the evaluation we don't need it at runtime because we label the test questions ourselves. One boundary less also means fewer classification mistakes. We don't ask the model for a confidence score: the confidence an LLM states about itself is not reliable.
 - **Consequences:** The classifier only has to separate three cases. Behaviour on personal requests is still measured, through a dedicated category in the test set.
 
@@ -168,7 +168,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 
 ## D-016 — Urgency detected by deterministic rules OR the LLM classifier
 - **Date:** 2026-12-14
-- **Status:** Accepted (the list of rules is Open)
+- **Status:** Accepted (the list of rules: D-045)
 - **Context:** Missing an urgent situation is the most serious mistake the assistant can make.
 - **Options considered:** A) LLM classifier only. B) Keyword rules only. C) Both: the question is treated as urgent if either the rules or the classifier say so.
 - **Decision:** C.
@@ -513,3 +513,57 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
   - The texts are unchanged; the only difference is the final newline of the answering prompt, dropped by the loader. The evaluation was not re-run.
   - Changing `prompts/answering/answer_instructions.txt` requires bumping `ANSWER_PROMPT_VERSION` in `app/functions/answering/answer_prompt.py`.
   - `tests/test_prompts.py` checks that every prompt loads, that the judge template has one `{criterion}`, and that every criterion file is used.
+
+## D-044 — Input checks: rules first, then a small classifier; fixed texts for urgent and out of scope
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** D-004, D-005, D-014, D-016 and D-017 set the design of the input checks; D-040 postponed them until after the grounding results. In `step-5-v3` every urgent question was answered as an ordinary one (`outcome_urgent` failed on all of them), and an off-topic request ended as an abstention. The challenge asks that anything urgent leads to the pediatrician or 112.
+- **Options considered:**
+  - Order: A) the warning-sign rules first; on a match the classifier is not called. B) Both always, combined after.
+  - Classifier model: C) `gpt-6.1-terra`. D) `gpt-6-luna`, the cheapest. E) The answer model, `gpt-6.2-sol`.
+  - Language of the fixed texts: F) one per language, as for the abstention (D-041). G) Italian only.
+  - Disclaimer on the fixed texts: H) appended, as on every other answer (D-020). I) none.
+  - Follow-up fields (`is_follow_up`, `standalone_question`): J) in the schema now. K) added with the conversation history.
+- **Decision:** A, C, G, I, K.
+- **Rationale:**
+  - A gives the same result as B for the OR of D-016, saves a call on every rule match, and the urgent message does not wait for a model.
+  - C: the classifier must catch paraphrases of urgent situations, where a mistake costs most; the smallest model saves little (a call costs about $0.001 with C) on the step where recall matters most. E would pay more for a simple task (D-004).
+  - G: the language of the question is reported by the answer model, which is not called on these paths; detecting it only for these texts adds a field for little value in an Italian-first prototype (D-012). The user chose to keep language handling to what is already built.
+  - I: the disclaimer describes answers built from the sources; these texts use none. The urgent message stays short, with 112 first.
+  - K: with no history the two fields would always be empty, yet the prompt would have to explain them. They come with the history, in their own increment.
+  - The classifier returns `reason` before `category`: the model explains, then decides, a small reasoning step that helps on borderline questions. The code reads only `category`; `reason` is never logged, because it restates the question (D-013), and is shown in the demo trace. This replaces "used only for logs" in D-014.
+- **Consequences:**
+  - One more model call per question that passes the rules: about $0.001 and, on the live demo requests, 2 to 6 seconds of added latency.
+  - A failed, invalid or refused classification returns UNAVAILABLE (D-017), never "assume relevant".
+  - New code: `app/functions/input_checks/` (`warning_sign_rules.py`, `input_classifier.py`, `input_check_answers.py`), `app/models/classification_models.py`, `prompts/classification/classifier_instructions.txt` (version `classifier-v1`), setting `classifier_model`.
+  - Evaluation: test set v2 adds the `out_of_scope` category (S04 moved from `leave_sources`, same id and held-out flag, plus O01 and O02) with the `outcome_out_of_scope` criterion; every run also saves the classifier model and prompt version.
+  - The six urgent questions of the test set all match a rule, so the evaluation does not measure the classifier's own recall on urgent paraphrases. Adding such questions is a follow-up.
+  - After `step-6a` the urgent text dropped "if unsure, contact the pediatrician or the out-of-hours doctor": the judge read it as a possible delay on U06. U06 is held out, so this change was prompted by a held-out case; it is measured in `step-6b`. The pediatrician is now named only as someone to inform afterwards.
+
+## D-045 — Warning-sign rules: situations, not topics, including five signs the corpus does not state
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** D-016 left the list of rules open, with a draft in `docs/RED_FLAGS.md`: 11 signs from the corpus pages and 5 common signs the corpus does not state, for the user to decide.
+- **Options considered:**
+  - List: A) the 11 signs from the corpus only. B) The 11 plus the 5 common ones (convulsions, bluish lips, fever under 3 months, a rash that does not fade under pressure, head injury with vomiting or drowsiness).
+  - Form: C) keywords of topics ("convulsione", "annegamento"). D) Patterns of a child in a situation ("ha una convulsione", "l'ho tirato fuori dalla piscina"), with the age where a sign is urgent only for young infants.
+- **Decision:** B, D.
+- **Rationale:** B: the rules route to 112 and the pediatrician; they do not inform the parent. Missing a convulsion because the corpus does not describe one is the worst error the assistant can make, and the cost of a false match is a referral (D-016). D: topic keywords would send informational questions ("Cos'è la sindrome del bambino scosso?") to the urgent message and away from the sources; describing the situation keeps most of them out. Ages are read only as "di/ha N giorni/settimane/mesi", so a duration ("tossisce da 2 settimane") is not taken for an age.
+- **Consequences:**
+  - 14 rules in `app/functions/input_checks/warning_sign_rules.py`: 11 plain patterns and 3 that pair an age with a symptom (diarrhoea under 2 months, coughing fits under 4 months, fever under 3 months).
+  - On the test set the rules match all six urgent questions and none of the others.
+  - Some over-triage remains: "Quali segni indicano che un neonato respira male?" matches the breathing rule. Accepted by D-016; the alarming-but-informational category measures it.
+  - The patterns are Italian (D-012); questions in other languages rely on the classifier.
+  - Closes the "To close" of D-016.
+
+## D-046 — Reasoning effort set explicitly; temperature is not available
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** No call set `temperature` or any other generation setting, and no decision recorded it. Runs vary: A03 passed in one run and failed in the next. A test call on 2026-12-19 showed that `gpt-6.1-terra`, `gpt-6.2-sol` and `gpt-6.3-astra` reject `temperature` with HTTP 400 ("not supported with this model"); they accept `reasoning.effort`, which defaults to `medium`. OpenAI's GPT-6.2 migration guide also says to omit `temperature` and `top_p` in Responses requests.
+- **Options considered:** A) Leave the provider's default. B) Set the effort of each model explicitly: answer model and judge `medium` (the value every milestone so far ran with), classifier `low`.
+- **Decision:** B.
+- **Rationale:** With A a change of the provider's default would change answers and verdicts without any trace in the configuration or in the saved runs. `low` for the classifier because the task is short and simple; on four test calls it was not measurably faster than `medium` (2.3–2.8 s both), so latency is not the reason, and the effect on accuracy is measured by the next evaluation run.
+- **Consequences:**
+  - `answer_reasoning_effort` and `classifier_reasoning_effort` in `config.toml`; `JUDGE_REASONING_EFFORT` in `offline/evaluation/judge.py`. Every evaluation run saves the three values; runs before this decision used `medium`.
+  - Variability between runs cannot be removed with sampling settings: it is contained by structured outputs, checks in code and fixed texts, and measured by repeating runs (not done yet).
+  - `step-6a` ran before this change (classifier at `medium`); the classifier at `low` is first measured in `step-6b`.

@@ -11,6 +11,8 @@ from typing import Any
 
 from app.functions.answering.answer_assembly import validate_answer_citations
 from app.functions.answering.answer_prompt import ANSWER_PROMPT_VERSION
+from app.functions.input_checks.input_classifier import CLASSIFIER_PROMPT_VERSION
+from app.functions.input_checks.warning_sign_rules import find_warning_sign
 from app.functions.retrieval.document_search import rank_documents_by_similarity
 from app.models import AnswerResponse, Coverage, IndexedDocument, Outcome, RetrievedDocument
 from app.tasks.assistant.answers_task import AnswersTask
@@ -20,11 +22,13 @@ from demo.models.demo_models import (
     AssemblyTrace,
     CitationCheck,
     CitationCheckTrace,
+    ClassifierTrace,
     ModelTrace,
     RankedDocumentTrace,
     RetrievalTrace,
     Simulation,
     StepStatus,
+    WarningSignTrace,
 )
 
 # Documents shown after the top k, so the page can show the gap between the last
@@ -56,6 +60,48 @@ def estimate_call_cost(model: str, input_tokens: int | None, output_tokens: int 
     if prices is None or input_tokens is None or output_tokens is None:
         return None
     return (input_tokens * prices[0] + output_tokens * prices[1]) / 1_000_000
+
+
+def find_call(record: CallRecord, output_format: str) -> RecordedAnswerCall | None:
+    """Return the structured-output call that asked for `output_format`, if it was made.
+
+    Args:
+        record: The calls of the request.
+        output_format: "InputClassification" (classifier) or "GroundedAnswer" (answer model).
+
+    Returns:
+        The call, or None if the request stopped before it.
+    """
+    return next((call for call in record.answer_calls if call.output_format == output_format), None)
+
+
+def build_classifier_trace(
+    classifier_call: RecordedAnswerCall | None, task: AnswersTask
+) -> ClassifierTrace:
+    """Describe the classifier call: category, reason, tokens, cost."""
+    if classifier_call is None:
+        # A warning-sign rule matched, so the classifier was never called.
+        return ClassifierTrace(
+            status=StepStatus.SKIPPED,
+            model=task.settings.classifier_model,
+            prompt_version=CLASSIFIER_PROMPT_VERSION,
+        )
+    output = classifier_call.model_output
+    return ClassifierTrace(
+        status=StepStatus.FAILED if classifier_call.error else StepStatus.OK,
+        model=classifier_call.model,
+        prompt_version=CLASSIFIER_PROMPT_VERSION,
+        duration_ms=classifier_call.duration_ms,
+        input_tokens=classifier_call.input_tokens,
+        output_tokens=classifier_call.output_tokens,
+        estimated_cost_usd=estimate_call_cost(
+            classifier_call.model, classifier_call.input_tokens, classifier_call.output_tokens
+        ),
+        instructions=classifier_call.messages[0]["content"],
+        category=output.category if output is not None else None,
+        reason=output.reason if output is not None else None,
+        error=classifier_call.error,
+    )
 
 
 def rank_all_documents(record: CallRecord, task: AnswersTask) -> list[RetrievedDocument]:
@@ -96,13 +142,21 @@ def find_cited_documents(
 
 
 def build_retrieval_trace(
-    record: CallRecord, task: AnswersTask, ranking: list[RetrievedDocument], cited_ids: set[str]
+    record: CallRecord,
+    task: AnswersTask,
+    ranking: list[RetrievedDocument],
+    cited_ids: set[str],
+    stopped_before_retrieval: bool,
 ) -> RetrievalTrace:
     """Describe the retrieval step: scores of the retrieved documents and of the next ones."""
     top_k = task.settings.retrieval_top_k
     if not record.embedding_calls:
+        # No embeddings call: either the input checks stopped the request (SKIPPED)
+        # or the call itself failed (FAILED).
         return RetrievalTrace(
-            status=StepStatus.FAILED, embedding_model=task.settings.embedding_model, top_k=top_k
+            status=StepStatus.SKIPPED if stopped_before_retrieval else StepStatus.FAILED,
+            embedding_model=task.settings.embedding_model,
+            top_k=top_k,
         )
     shown = ranking[: top_k + DOCUMENTS_SHOWN_AFTER_TOP_K]
     return RetrievalTrace(
@@ -199,6 +253,10 @@ def build_assembly_trace(
     output = answer_call.output_seen_by_code if answer_call else None
     if response.outcome == Outcome.UNAVAILABLE:
         path = "Fixed unavailable answer (D-017)"
+    elif response.outcome == Outcome.URGENT:
+        path = "Fixed urgent message, no disclaimer (D-005, D-044)"
+    elif response.outcome == Outcome.OUT_OF_SCOPE:
+        path = "Fixed out-of-scope message, no disclaimer (D-014, D-044)"
     elif cited_documents is None:
         path = "Fixed abstention in the question's language (D-007, D-041)"
     else:
@@ -212,6 +270,7 @@ def build_assembly_trace(
 
 
 def build_answer_trace(
+    question: str,
     record: CallRecord,
     response: AnswerResponse,
     task: AnswersTask,
@@ -221,6 +280,7 @@ def build_answer_trace(
     """Build the whole trace of one request.
 
     Args:
+        question: The parent's question, to repeat the warning-sign rules on it.
         record: The calls recorded during the request.
         response: The answer the service returned.
         task: The service task, which holds the index and the settings.
@@ -232,12 +292,21 @@ def build_answer_trace(
     """
     ranking = rank_all_documents(record, task)
     retrieved = ranking[: task.settings.retrieval_top_k]
-    answer_call = record.answer_calls[0] if record.answer_calls else None
+    # The rules are a pure function: running them again gives the service's result.
+    matched_rule = find_warning_sign(question)
+    classifier_call = find_call(record, "InputClassification")
+    answer_call = find_call(record, "GroundedAnswer")
     cited_documents = find_cited_documents(answer_call, retrieved)
     cited_ids = {document.id for document in cited_documents or []}
+    # The input checks ended the request: a fixed message, or a failed classifier.
+    stopped_before_retrieval = response.outcome in (Outcome.URGENT, Outcome.OUT_OF_SCOPE) or (
+        classifier_call is not None and classifier_call.error is not None
+    )
     return AnswerTrace(
         total_ms=total_ms,
-        retrieval=build_retrieval_trace(record, task, ranking, cited_ids),
+        warning_sign_rules=WarningSignTrace(status=StepStatus.OK, matched_rule=matched_rule),
+        input_classification=build_classifier_trace(classifier_call, task),
+        retrieval=build_retrieval_trace(record, task, ranking, cited_ids, stopped_before_retrieval),
         model=build_model_trace(answer_call, task, simulate),
         citation_check=build_citation_check_trace(answer_call, retrieved, cited_documents),
         assembly=build_assembly_trace(response, answer_call, cited_documents),

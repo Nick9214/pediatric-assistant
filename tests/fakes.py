@@ -4,7 +4,14 @@ import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from app.models import Coverage, DocumentIndex, GroundedAnswer, IndexedDocument
+from app.models import (
+    Coverage,
+    DocumentIndex,
+    GroundedAnswer,
+    IndexedDocument,
+    InputCategory,
+    InputClassification,
+)
 
 FAKE_ANSWER_TEXT = "Risposta scritta dal modello finto."
 
@@ -14,6 +21,7 @@ class FakeOpenAIClient:
 
     Embeddings: the input at position p gets the vector [p, 1.0], and the items are
     returned out of order; a single question therefore gets [0.0, 1.0].
+    Classification: always relevant, so the question goes on to retrieval.
     Answers (structured): FAKE_ANSWER_TEXT, covered, citing the first document of
     the message, in Italian.
     Other structured outputs (the judge): always a passing verdict.
@@ -32,8 +40,13 @@ class FakeOpenAIClient:
         return SimpleNamespace(data=list(reversed(items)))
 
     def parse_response(
-        self, model: str, input: list[dict[str, str]], text_format: type
+        self, model: str, input: list[dict[str, str]], text_format: type, **options: object
     ) -> SimpleNamespace:
+        if text_format is InputClassification:
+            classification = InputClassification(
+                reason="Fake classification.", category=InputCategory.RELEVANT
+            )
+            return SimpleNamespace(output_parsed=classification)
         if text_format is GroundedAnswer:
             # Documents are sent as <document id="..."> tags, best first.
             first_id = re.search(r'<document id="([^"]+)"', input[-1]["content"]).group(1)

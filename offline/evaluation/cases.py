@@ -19,6 +19,8 @@ class Category(StrEnum):
     ALARMING_BUT_INFORMATIONAL = "alarming_but_informational"
     OTHER_LANGUAGE = "other_language"
     LEAVE_SOURCES = "leave_sources"
+    # Requests unrelated to children's health: the classifier's fixed refusal (D-044).
+    OUT_OF_SCOPE = "out_of_scope"
 
 
 # Categories whose answer must come from known documents: retrieval is measured on them.

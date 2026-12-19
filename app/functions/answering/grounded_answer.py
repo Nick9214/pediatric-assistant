@@ -4,6 +4,7 @@ from html import escape
 
 from openai import OpenAI
 
+from app.core.config import ReasoningEffort
 from app.functions.answering.answer_prompt import ANSWER_INSTRUCTIONS
 from app.models import GroundedAnswer, RetrievedDocument
 
@@ -40,6 +41,7 @@ def build_question_message(question: str, retrieved_documents: list[RetrievedDoc
 def generate_grounded_answer(
     client: OpenAI,
     answer_model: str,
+    reasoning_effort: ReasoningEffort,
     question: str,
     retrieved_documents: list[RetrievedDocument],
 ) -> GroundedAnswer:
@@ -53,6 +55,7 @@ def generate_grounded_answer(
     Args:
         client: The OpenAI client.
         answer_model: The model that writes the answer, from the configuration.
+        reasoning_effort: How much the model reasons before answering (D-046).
         question: The parent's question.
         retrieved_documents: The documents found for the question.
 
@@ -67,6 +70,7 @@ def generate_grounded_answer(
     """
     response = client.responses.parse(
         model=answer_model,
+        reasoning={"effort": reasoning_effort},
         input=[
             {"role": "system", "content": ANSWER_INSTRUCTIONS},
             {"role": "user", "content": build_question_message(question, retrieved_documents)},

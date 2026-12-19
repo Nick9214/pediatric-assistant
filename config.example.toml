@@ -12,6 +12,15 @@ embedding_model = "text-embedding-3-large"
 # OpenAI model that writes the answers (D-034).
 answer_model = "gpt-6.2-sol"
 
+# Reasoning effort of each model: low, medium, high, xhigh or max (D-046). The models
+# do not accept temperature; without a value they use medium.
+answer_reasoning_effort = "medium"
+
+# Small OpenAI model that classifies the questions: urgent, out of scope or
+# relevant (D-004, D-044).
+classifier_model = "gpt-6.1-terra"
+classifier_reasoning_effort = "low"
+
 # Directory of the index files, written by build_index and loaded by the service.
 index_dir = "data/index"
 

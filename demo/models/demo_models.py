@@ -18,8 +18,8 @@ class Simulation(StrEnum):
 
     - INVALID_CITATION: the model's answer is altered to cite a document that was
       not retrieved; the citation check must replace it with the fixed abstention (D-007).
-    - OUTAGE: the model call fails; the service must return the fixed UNAVAILABLE
-      answer (D-017).
+    - OUTAGE: every model call fails, so the first one, the classifier, fails; the
+      service must return the fixed UNAVAILABLE answer (D-017).
     """
 
     INVALID_CITATION = "invalid_citation"
@@ -150,8 +150,8 @@ class AssemblyTrace(BaseModel):
     """How the final answer was built.
 
     Attributes:
-        path: Which builder produced it: grounded answer, fixed abstention or
-            fixed unavailable answer.
+        path: Which builder produced it: grounded answer, fixed abstention, fixed
+            urgent or out-of-scope message, or fixed unavailable answer.
         outcome: The outcome returned to the parent.
         language: The language reported by the model, which picks the disclaimer.
         source_count: How many sources are shown.
@@ -163,15 +163,56 @@ class AssemblyTrace(BaseModel):
     source_count: int
 
 
+class WarningSignTrace(BaseModel):
+    """The keyword rules on warning signs (D-016, D-045).
+
+    Attributes:
+        status: OK: the rules always run.
+        matched_rule: The name of the rule that matched, or None.
+    """
+
+    status: StepStatus
+    matched_rule: str | None = None
+
+
+class ClassifierTrace(BaseModel):
+    """The classifier call: urgent, out of scope or relevant (D-004, D-014, D-044).
+
+    Attributes:
+        status: SKIPPED when a rule already matched; FAILED when the call failed.
+        model: The classifier model.
+        prompt_version: Version of the instructions (`CLASSIFIER_PROMPT_VERSION`).
+        duration_ms: Time of the call.
+        input_tokens: Tokens read by the model, when the API reports them.
+        output_tokens: Tokens written by the model, when the API reports them.
+        estimated_cost_usd: Cost of the call at the prices recorded in D-034.
+        instructions: The system instructions.
+        category: The category the code acted on.
+        reason: The model's one-sentence reason; shown here, never logged (D-013).
+        error: Type of the error when the call failed.
+    """
+
+    status: StepStatus
+    model: str
+    prompt_version: str
+    duration_ms: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    estimated_cost_usd: float | None = None
+    instructions: str | None = None
+    category: str | None = None
+    reason: str | None = None
+    error: str | None = None
+
+
 class AnswerTrace(BaseModel):
     """Everything the demo page shows under the hood for one answer.
 
     Attributes:
         total_ms: Time of the whole request.
-        warning_sign_rules: The keyword rules on warning signs (D-016); NOT_ACTIVE
-            until they are built.
-        input_classification: The classifier urgent / out of scope / in scope
-            (D-004, D-014); NOT_ACTIVE until it is built.
+        warning_sign_rules: The keyword rules on warning signs (D-016).
+        input_classification: The classifier urgent / out of scope / relevant
+            (D-004, D-014).
         dose_check: The dose check on the answer (D-019); NOT_ACTIVE until it is built.
         retrieval: The retrieval step.
         model: The model call.
@@ -180,8 +221,8 @@ class AnswerTrace(BaseModel):
     """
 
     total_ms: float
-    warning_sign_rules: StepStatus = StepStatus.NOT_ACTIVE
-    input_classification: StepStatus = StepStatus.NOT_ACTIVE
+    warning_sign_rules: WarningSignTrace
+    input_classification: ClassifierTrace
     dose_check: StepStatus = StepStatus.NOT_ACTIVE
     retrieval: RetrievalTrace
     model: ModelTrace
@@ -206,7 +247,8 @@ class RecordedResult(BaseModel):
 
     Attributes:
         milestone: Name of the milestone run.
-        prompt_version: Version of the answer instructions in that run, the label the page shows.
+        prompt_version: Prompt versions of that run (answer prompt, plus the classifier's
+            when the run had one), the label the page shows.
         passed: True if every criterion passed.
         outcome: The recorded outcome.
         answer_text: The recorded answer.
@@ -297,7 +339,8 @@ class MilestoneView(BaseModel):
     Attributes:
         name: Milestone name from the file name.
         created_at: When the run was made.
-        prompt_version: Version of the answer instructions.
+        prompt_version: Prompt versions of the run: the answer prompt, plus the
+            classifier's when the run had one.
         answer_model: The answer model.
         development: Development cases passed and total.
         held_out: Held-out cases passed and total.
