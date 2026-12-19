@@ -6,7 +6,7 @@
 log_level = "INFO"
 
 # OpenAI embedding model for documents and questions (D-031). Changing it requires
-# rebuilding the index: uv run --env-file .env python -m app.commands.build_index
+# rebuilding the index: uv run --env-file .env python -m offline.build_index
 embedding_model = "text-embedding-3-large"
 
 # OpenAI model that writes the answers (D-034).

@@ -17,10 +17,10 @@ def test_answers_runs_the_whole_request_path(client: TestClient) -> None:
     assert body["outcome"] == "answered"
     assert body["text"] == FAKE_ANSWER_TEXT
     # The baseline cites every retrieved document, best first, with links taken
-    # from the document list. The fake question vector is closest to doc-b.
+    # from the index. The fake question vector is closest to doc-b.
     assert [source["url"] for source in body["sources"]] == [
-        "https://example.org/doc-b.pdf",
-        "https://example.org/doc-a.pdf",
+        "https://example.org/doc-b",
+        "https://example.org/doc-a",
     ]
 
 

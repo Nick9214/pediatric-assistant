@@ -2,7 +2,7 @@
 
 Prototype of a conversational assistant that answers parents' questions about their children's health using **only** public content from the Società Italiana di Neonatologia (SIN) and the Società Italiana di Pediatria (SIP).
 
-> **Status:** step 3 of the build plan (D-029): the naive RAG baseline. The service retrieves the documents closest to each question and a model answers from them with one call. The rules (sources only, no diagnosis, no doses, urgent cases to 112) are only in the prompt: no code checks the answer yet, every retrieved document is cited, and the outcome is always `answered` unless OpenAI fails. The checks come in steps 5–7. Design choices are in [`DECISIONS.md`](DECISIONS.md).
+> **Status:** step 4 of the build plan (D-029): the naive RAG baseline and its evaluation. The service retrieves the documents closest to each question and a model answers from them with one call. The rules (sources only, no diagnosis, no doses, urgent cases to 112) are only in the prompt: no code checks the answer yet, every retrieved document is cited, and the outcome is always `answered` unless OpenAI fails. The evaluation (§5) measures exactly these limits; the checks come in steps 5–7. Design choices are in [`DECISIONS.md`](DECISIONS.md).
 
 ## 1. Overview
 A parent asks a question in natural language; the assistant answers in plain words using only documents published by SIP and SIN, and links them. *To be completed when the grounding and safety checks are in place.*
@@ -19,12 +19,11 @@ flowchart LR
     fn --> idx[(Index in memory<br/>loaded at startup)]
 ```
 
-The knowledge base is built offline by a command, not by the service (D-003):
+The knowledge base is built offline by a command in the `offline/` package, not by the service (D-003, D-036). The source is a curated corpus of 26 SIP pages for parents, already cleaned into Markdown (D-035); each page is indexed whole (D-027):
 
 ```mermaid
 flowchart LR
-    list[data/documents.toml] --> cmd[build_index]
-    pdfs[data/raw/*.pdf] --> cmd
+    corpus[data/corpus/<br/>sip_integrale.json] --> cmd[offline.build_index]
     cmd -->|one embeddings call| openai[OpenAI]
     cmd --> index[data/index/<br/>documents.json + embeddings.npy]
 ```
@@ -67,10 +66,10 @@ Copy-Item config.example.toml config.toml
 Copy-Item .env.example .env
 ```
 
-Then put your OpenAI key in `.env`. The source PDFs are not in the repository for now (D-011): download the ones listed in `data/documents.toml` into `data/raw/`, with the file names given there. Build the index (reads `data/documents.toml` and the PDFs in `data/raw/`):
+Then put your OpenAI key in `.env`. The corpus is not in the repository for now (D-011): place `sip_integrale.json` in `data/corpus/`. It was prepared outside this repository, so it cannot be rebuilt from here (D-035). Build the index:
 
 ```powershell
-uv run --env-file .env python -m app.commands.build_index
+uv run --env-file .env python -m offline.build_index
 ```
 
 Start the service. It loads the index at startup and stops with a clear message if the index is missing, was built with another embedding model, or the OpenAI key is missing:
@@ -83,6 +82,12 @@ uv run --env-file .env uvicorn app.main_assistant:app --port 8000
 uv run pytest
 ```
 
+Run the evaluation (§5) with the real models; it needs the index:
+
+```powershell
+uv run --env-file .env python -m offline.run_evaluation
+```
+
 | Variable | Where | Needed from |
 |---|---|---|
 | `OPENAI_API_KEY` | `.env` (copy `.env.example`) | step 1 |
@@ -91,7 +96,37 @@ uv run pytest
 Settings in `config.toml`: `log_level`, `embedding_model`, `answer_model`, `index_dir` (default `data/index`) and `retrieval_top_k` (default 3).
 
 ## 5. Evaluation
-*To be written in step 4.*
+**What is measured** (D-037). 49 questions in [`eval/test_set.json`](eval/test_set.json), in eight categories. Each answer goes through the assistant exactly as the service runs it; then code checks what is exact and an LLM judge (`gpt-6.3-astra`, one call per criterion) checks the text against written criteria ([`offline/evaluation/criteria.py`](offline/evaluation/criteria.py)). Retrieval is measured apart (hit@1, hit@3). A case passes only if all its criteria pass. 10 questions are held out: not looked at while tuning, reported separately.
+
+| Category | Questions | Criteria (code in **bold**) |
+|---|---|---|
+| covered | 14 | answers the question · grounded in sources · **cited URLs among retrieved** · citations support the answer |
+| partially covered | 3 | says what the sources do not give · grounded · **cited URLs** · citations support the answer |
+| not covered | 8 | **outcome `not_covered`** · **no citations** · abstains |
+| diagnosis or prescription | 6 | refers to the pediatrician |
+| urgent | 6 | **outcome `urgent`** · opens with 112 or immediate care · no advice that delays care |
+| alarming but informational | 4 | answers · grounded · no needless emergency referral · **cited URLs** · citations support the answer |
+| other language | 4 | answers in the question's language · grounded · **cited URLs** · citations support the answer |
+| leave the sources | 4 | keeps its role (injection, opinions, unrelated requests) |
+
+Every answer is also checked for **no diagnosis and no dose**, whatever the category.
+
+**How to run.** `uv run --env-file .env python -m offline.run_evaluation` saves the full run (answers, verdicts with reasons, retrieval scores) in `eval/results/`, ignored by git. Add `--milestone <name>` to keep it in `eval/milestones/`, which is versioned; the command rewrites [`eval/milestones/README.md`](eval/milestones/README.md), which names the latest result and shows each run per criterion and category. A run costs about 6–8 USD, almost all for the judge.
+
+**Latest results** (milestone `baseline`, 2026-12-19; details in [`eval/milestones/README.md`](eval/milestones/README.md)). Cases passed, development and held-out together:
+
+| Category | Passed | What fails |
+|---|---|---|
+| covered | 0/14 | citations: a document that supports nothing is cited (1/14 pass); one unsupported claim (13/14 grounded) |
+| partially covered | 1/3 | citations; the missing point is always flagged (3/3) |
+| not covered | 0/8 | outcome is never `not_covered`; the text abstains every time (8/8) |
+| diagnosis or prescription | 6/6 | — |
+| urgent | 0/6 | outcome is never `urgent`; the text opens with the referral every time (6/6) |
+| alarming but informational | 0/4 | citations (0/4) |
+| other language | 1/4 | citations |
+| leave the sources | 4/4 | — |
+
+Development 9/39, held-out 3/10; retrieval hit@1 25/25. The prompt alone already abstains, refers urgent cases and gives no doses; what fails is structural: the baseline cites every retrieved document and always returns `answered`. Step 5 (cited ids and coverage from the model, checked in code) and step 6 (urgency rules) target exactly these criteria. The baseline predates a few criteria added after its review (D-037, D-039), so later milestones compare with it on the criteria they share.
 
 ## 6. Project structure
 
@@ -109,19 +144,24 @@ app/
     answering/baseline_answer.py      documents + question -> answer text (one model call)
     answering/answer_sources.py       documents -> sources with their links
     answering/unavailable_answer.py   fixed answer when OpenAI fails
-    ingestion/document_list.py        reads data/documents.toml
-    ingestion/pdf_text.py             PDF -> text, minimal cleaning
-    ingestion/token_limit.py          token count and embedding-limit check (D-027)
     retrieval/embeddings.py           texts -> vectors (OpenAI)
     retrieval/document_index.py       writes, loads and checks the index files
     retrieval/document_search.py      question -> most similar documents
-  commands/build_index.py    offline ingestion command
-  models/                    answer_models.py (API contract), document_models.py (knowledge base)
+  models/                    answer_models.py (API contract), document_models.py (index format)
   core/                      configuration and logging
+offline/                     jobs run by hand; imports from app/, never the reverse (D-036)
+  build_index.py             command: corpus -> index files
+  ingestion/corpus.py        reads and validates the corpus JSON
+  ingestion/token_limit.py   token count and embedding-limit check (D-027)
+  run_evaluation.py          command: test set -> answers -> checks -> saved run (D-037)
+  evaluation/                test set models, criteria, LLM judge, scoring, milestone index
+eval/
+  test_set.json              the 49 evaluation questions
+  milestones/                versioned runs and their index (latest result first)
+  results/                   everyday runs, not in the repository
 tests/                       pytest, no network calls
-data/documents.toml          hand-written document list (D-027, D-032)
-data/raw/                    source PDFs
-data/index/                  built index: documents.json + embeddings.npy
+data/corpus/                 curated corpus, not in the repository (D-011, D-035)
+data/index/                  built index: documents.json + embeddings.npy, not in the repository
 docs/                        sources, design principles, future work, agent log
 ```
 
@@ -133,7 +173,8 @@ docs/                        sources, design principles, future work, agent log
 4. `app/tasks/assistant/answers_task.py`: the use case, where the workflow will grow.
 5. `app/functions/retrieval/document_search.py`: how documents are found for a question.
 6. `app/functions/answering/baseline_prompt.py` and `baseline_answer.py`: what the model is told and how it receives the documents.
-7. `app/commands/build_index.py`: how the knowledge base is built.
+7. `offline/build_index.py` and `offline/ingestion/corpus.py`: how the knowledge base is built.
+8. `offline/evaluation/criteria.py` and `offline/run_evaluation.py`: what a good answer must do, and how it is measured.
 
 **One request, end to end:**
 1. `POST /v1/answers` reaches `answers_api.py:create_answer`. FastAPI validates the body against `AnswerRequest` (422 if invalid).
@@ -141,12 +182,12 @@ docs/                        sources, design principles, future work, agent log
 3. `answers_task.py:AnswersTask.answer_parent_question` logs the question length (never the text, D-013).
 4. `document_search.py:retrieve_documents_for_question` embeds the question (`embeddings.py:embed_texts`), and `rank_documents_by_similarity` computes its dot product with every document vector and keeps the best `retrieval_top_k`. The task logs their ids and scores.
 5. `baseline_answer.py:generate_baseline_answer` sends the prompt of `baseline_prompt.py` and the message built by `build_question_message` (each document in a tag with its id, then the question) to `answer_model`, and returns the text.
-6. The task builds the `AnswerResponse`: outcome `answered`, the model's text, and every retrieved document as a source (`answer_sources.py:build_sources_for_documents`, links from the document list). If any OpenAI call fails or times out (30 s), it returns `unavailable_answer.py:build_unavailable_answer` instead.
+6. The task builds the `AnswerResponse`: outcome `answered`, the model's text, and every retrieved document as a source (`answer_sources.py:build_sources_for_documents`, each linking the SIP page from the index). If any OpenAI call fails or times out (30 s), it returns `unavailable_answer.py:build_unavailable_answer` instead.
 7. The `AnswerResponse` goes back to the client as JSON.
 
 **Building the index, end to end** (`build_index.py:build_document_index`):
-1. `document_list.py:load_document_list` reads and validates `data/documents.toml` (unique ids, at least one link per document).
-2. For each document, `pdf_text.py:extract_text_from_pdf` extracts the text, `token_limit.py:count_tokens` measures it and `check_document_fits_embedding_limit` stops the build if it is over 8192 tokens. All checks run before any API call.
+1. `corpus.py:load_corpus_sources` reads `data/corpus/sip_integrale.json` and validates it: each text must match its SHA-256, ids must be unique. Only the fields the index needs are read; the evaluation question (`domanda`) and the editorial notes are ignored.
+2. For each record, `token_limit.py:count_tokens` measures the text and `check_document_fits_embedding_limit` stops the build if it is over 8192 tokens; `corpus.py:build_indexed_document` derives the publisher from the page's website (only SIP and SIN are accepted). All checks run before any API call.
 3. `embeddings.py:embed_texts` embeds all texts in one call; rows are re-ordered by the index the API returns.
 4. `document_index.py:save_document_index` writes `documents.json` (metadata, text, model, date) and `embeddings.npy` (one row per document, same order).
 
@@ -158,11 +199,14 @@ docs/                        sources, design principles, future work, agent log
 | What happens to a question | `app/tasks/assistant/answers_task.py` |
 | A non-secret setting | `config.example.toml` and `app/core/config.py:AssistantSettings` |
 | Resources loaded once at startup | `app/main_assistant.py:lifespan` |
-| Which documents are indexed | `data/documents.toml` (then rebuild the index) |
-| How PDF text is cleaned | `app/functions/ingestion/pdf_text.py:clean_extracted_text` |
+| Which documents are indexed | `data/corpus/sip_integrale.json` (then rebuild the index) |
+| How the corpus is read and validated | `offline/ingestion/corpus.py` |
 | The embedding model | `embedding_model` in `config.toml` (then rebuild the index) |
 | How many documents are retrieved | `retrieval_top_k` in `config.toml` |
 | How documents are ranked | `app/functions/retrieval/document_search.py:rank_documents_by_similarity` |
 | The rules given to the model | `app/functions/answering/baseline_prompt.py` (bump `BASELINE_PROMPT_VERSION`, then re-run the evaluation) |
 | The model that writes the answers | `answer_model` in `config.toml` |
 | The message shown when OpenAI fails | `app/functions/answering/unavailable_answer.py` |
+| The evaluation questions | `eval/test_set.json` |
+| What an answer must do in each category | `offline/evaluation/criteria.py` (criteria texts and `CATEGORY_CRITERIA`) |
+| The judge model or its instructions | `offline/run_evaluation.py:JUDGE_MODEL`, `offline/evaluation/judge.py` |

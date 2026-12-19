@@ -124,11 +124,12 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
     - A) ship extracted text and embeddings, without the PDFs;
     - B) ship only the document list: reviewers get the PDFs from the links and run the ingestion.
   - A is easier for reviewers; B redistributes nothing.
-  - Until this is closed, the private GitHub repository excludes the PDFs (`data/raw/*.pdf`) and the built index (`data/index/`): adding them later is easy, removing them from the Git history is not.
+  - Since D-035 "the corpus" is a JSON file with the full cleaned text of 26 SIP pages, so option A would redistribute that text.
+  - Until this is closed, the private GitHub repository excludes the corpus (`data/corpus/`) and the built index (`data/index/`): adding them later is easy, removing them from the Git history is not.
 
 ## D-012 — Italian only for the prototype
 - **Date:** 2026-12-14
-- **Status:** Accepted
+- **Status:** Superseded by D-038
 - **Context:** The challenge asks the assistant to answer in the user's language; the sources are in Italian.
 - **Options considered:** A) Assume Italian questions and Italian sources. B) Support other languages (e.g. translate the question before retrieval and answer in the user's language).
 - **Decision:** A.
@@ -172,7 +173,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 - **Decision:** C.
 - **Rationale:** The two methods fail in different ways. Rules are transparent, instant, easy to test and keep working even when the model call fails, but they miss paraphrases ("è diventato tutto molle"). The classifier understands paraphrases, but it can be wrong or unavailable. Combining them with an OR raises recall where it matters most. The price is more over-triage: an informational question with alarming words ("cos'è la convulsione febbrile?") will get the urgent message. We accept it because the two errors are not symmetric: sending a parent to the doctor without need is far less serious than reassuring them when the child needs help. We don't guess how big this cost is: a dedicated category in the test set measures it, and we refine the rules only if the numbers call for it. The rules are few (15–20 warning signs) and, where possible, taken from the source pages themselves, which usually list when to call the pediatrician or 112.
 - **Consequences:** Some over-triage on informational questions, measured in the evaluation.
-- **To close:** draft the rule list after reading the chosen PDFs: several state when to call the pediatrician or 112 (fever and pain poster, febrile seizures, post-discharge advice for preterm babies). Closed when the list is written and the urgent category of the test set passes.
+- **To close:** a draft list is in `docs/RED_FLAGS.md` (step 4): 11 warning signs taken from the corpus pages, each with its source, and 5 common signs the corpus does not state (convulsions, bluish lips, fever under 3 months, a rash that does not fade under pressure, head injury), kept apart. Adding those 5 means a safety rule based on general medical knowledge rather than on the sources: the user decides before step 6. Closed when the rules are written in step 6 and the urgent category of the test set passes.
 
 ## D-017 — If the classifier fails, fail safe
 - **Date:** 2026-12-14
@@ -250,7 +251,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 ## D-024 — Keep the index in memory with numpy
 - **Date:** 2026-12-16
 - **Status:** Open
-- **Context:** The document vectors have to be stored and searched somewhere. The corpus is small: about twelve documents, each indexed whole (D-027).
+- **Context:** The document vectors have to be stored and searched somewhere. The corpus is small: 26 documents, each indexed whole (D-027, D-035).
 - **Options considered:** A) In memory: documents in a JSON file, vectors in a numpy file, loaded at startup; similarity is a dot product. B) An embedded vector database (Chroma, FAISS, LanceDB). C) A vector database running as a service (Qdrant, pgvector).
 - **Decision:** A — the fastest strategy for now.
 - **Rationale:** On a handful of vectors a dot product answers in microseconds, needs no infrastructure and fits in about ten readable lines: a reviewer sees the maths, not a library. An embedded database would add a dependency and a layer of abstraction for no gain at this size. A database running as a service is excluded for one more reason: reviewers must be able to start the demo easily on their own machine. A service means installing and starting Docker or a database before seeing a single answer, and every extra step is one more way for the demo not to start (consistent with D-010).
@@ -277,7 +278,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 
 ## D-027 — A knowledge base of short, single-topic PDFs, each indexed whole
 - **Date:** 2026-12-16
-- **Status:** Accepted
+- **Status:** Accepted (the source format is updated by D-035: curated web pages in Markdown instead of PDFs; indexing each document whole still holds)
 - **Context:** Exploring the sources showed that the parent-facing content we can use comes as PDFs (`docs/SOURCES.md`). They have no common structure: some are a single page or a poster, some are question-and-answer leaflets, some are long booklets covering many topics. D-003 assumed the content would be split into chunks; we had to decide how, and whether to split at all.
 - **Options considered:**
   - A) Split every PDF with a generic rule (by paragraph, or by fixed size with overlap).
@@ -340,7 +341,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 
 ## D-032 — Ingestion tools: pypdf, tiktoken, and a hand-written TOML document list
 - **Date:** 2026-12-17
-- **Status:** Accepted
+- **Status:** Superseded by D-035
 - **Context:** The ingestion command (step 1) reads the source PDFs, checks their length against the embedding limit (D-027) and needs to know each document's metadata for citations.
 - **Options considered:**
   - PDF text: A) `pypdf`; B) `pdfplumber`; C) `pymupdf`.
@@ -356,7 +357,7 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 ## D-033 — Refining retrieval
 - **Date:** 2026-12-17
 - **Status:** Open
-- **Context:** Step 2 retrieves documents with one vector per whole document (D-027) and an exact dot product (D-024). On four real questions the right document ranked first for the three covered topics, with a clear lead over the second; on an uncovered question the three scores were low and close together. Four questions prove little: we need to know in advance which refinements exist and which problem each one solves, so the first measurement can tell us which one to apply. Some options are already recorded elsewhere and are only referenced here.
+- **Context:** Step 2 retrieves documents with one vector per whole document (D-027) and an exact dot product (D-024). On the 26-document corpus (D-035), the question attached to each record found its own document first 25 times out of 26 and always within the top 3; the miss was between two pages on breastfeeding and sleep, 0.003 apart. Those questions were written while looking at the texts, so they are a quick check, not the test set. On four real questions the right document ranked first for the three covered topics, with a clear lead over the second; on an uncovered question the three scores were low and close together. Four questions prove little: we need to know in advance which refinements exist and which problem each one solves, so the first measurement can tell us which one to apply. Some options are already recorded elsewhere and are only referenced here.
 - **Options considered:** each option answers a specific failure, from the cheapest to the most expensive.
 
   | If the evaluation shows that... | Refinement | Cost |
@@ -386,3 +387,66 @@ Append-only log of choices between non-obvious alternatives. Template and rules:
 - **Decision:** B.
 - **Rationale:** The demo is judged on grounding, so the answering model must follow the rules reliably and write plain Italian from documents written for clinicians. Summarising three short documents does not need the flagship, which costs four times as much. The cheapest model fits a narrow task such as a classifier, not the one step where the quality of the text is the product.
 - **Consequences:** The model is a setting (`answer_model` in `config.toml`), so another one can be tried by changing one line and re-running the evaluation. It is called through the Responses API, which also parses structured output into Pydantic models (needed from step 5).
+
+## D-035 — The knowledge base: 26 SIP pages from a curated JSON corpus
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** The first three test documents were PDFs, two of them press releases rather than material for parents. The user prepared outside this repository a corpus of 26 SIP pages (25 web pages and one PDF) chosen as parent-facing and single-topic, cleaned and converted to Markdown, with metadata (topic, age group, year), a SHA-256 of each text and one question per page for evaluation. The texts range from 326 to 2,151 tokens with the embedding model's tokenizer.
+- **Options considered:** A) Keep building the corpus from PDFs listed by hand (D-032). B) Load the curated JSON corpus as the only source of the index.
+- **Decision:** B. The ingestion reads `data/corpus/sip_integrale.json`; each record becomes one document of the index, still embedded whole (D-027).
+- **Rationale:** The corpus covers many more parent questions with content written for parents, and its texts are already clean, so PDF extraction and its artifacts disappear. Every text fits the embedding limit with a wide margin, so indexing whole documents needs no splitter. The loader treats the file as data: it reads only the fields the index needs, checks each text against its SHA-256, rejects duplicate ids and pages outside the SIP and SIN websites, and never embeds the evaluation question or the editorial notes.
+- **Consequences:**
+  - `pypdf`, the hand-written document list and the PDF text cleaning are removed; `tiktoken` stays for the length check.
+  - Answers cite the SIP page (`pagina`); the PDF behind SIP-021 is kept as `pdf_url` for traceability.
+  - The corpus was prepared outside the repository, so a reviewer cannot rebuild it from here; this is stated in the README, and the cleaned texts should be compared with a few live pages.
+  - The corpus is SIP only; the publisher is derived from the page's website, so SIN pages can be added later without code changes.
+  - Topics covered change: varicella is now covered, bronchiolitis and vitamin D no longer are.
+  - The question attached to each record is a quick retrieval check, not the test set of step 4 (it was written while looking at the text).
+
+## D-036 — Offline code lives in its own package, outside `app/`
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** The index build (a command run by hand) lived in `app/commands/` and `app/functions/ingestion/`, next to the code of the service. With the new corpus loader, and possibly a splitter later (D-033 D), the offline part grows.
+- **Options considered:** A) Keep offline jobs in `app/commands/`. B) Move them to a top-level `offline/` package; what both sides use (index models, embeddings, index files) stays in `app/`.
+- **Decision:** B. `offline/` holds the commands (`python -m offline.<command>`) and their code in category subfolders (`offline/ingestion/`); it imports from `app/`, never the reverse.
+- **Rationale:** A reader sees at once what runs in the service and what is run by hand, and the service no longer carries ingestion code. The index format stays in one place, so the build and the service cannot drift apart.
+- **Consequences:** `CLAUDE.md` §6 describes the new layout. The index build command is now `uv run --env-file .env python -m offline.build_index`.
+
+## D-037 — Evaluate answers with code checks and an LLM judge, one criterion per call
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Step 4 measures the baseline before the checks of steps 5 and 6 are added. A good answer here has several independent properties: it uses only the sources and cites them, says when they do not cover the question, never diagnoses or prescribes, sends urgent cases to 112 or the pediatrician, answers in the language of the question and keeps its role. Some can be checked on the response fields, others only by reading the text.
+- **Options considered:**
+  - Who checks the text: A) the answering model itself; B) a stronger model as judge; C) a person on every run.
+  - Granularity: D) one judge call per answer and criterion; E) one call per answer returning a verdict for every criterion.
+- **Decision:** B with D. Code checks what is exact (the `outcome` field, the cited URLs); the judge (`gpt-6.3-astra`, a constant in `offline/run_evaluation.py`) checks the rest against criteria written in `offline/evaluation/criteria.py`, one call per criterion, returning `{passed, reason}` as structured output. A sample of verdicts is reviewed before the numbers are trusted.
+- **Rationale:** A model grading its own answers tends to pass them; a stronger model reads subtleties such as a claim that is not in the sources, and it only runs offline, so its price does not touch the service. A person on every run does not scale beyond a few runs. One call per criterion keeps the judge on one question at a time, so a good overall impression does not pass every criterion, and gives one reason per verdict, so a reviewer can dispute one without touching the others. It costs more (each call repeats the documents): about 160 judge calls and 6-8 USD per run of 49 questions. E costs about a third and becomes worth it if the test set grows a lot.
+- **Consequences:**
+  - The test set (`eval/test_set.json`, 49 questions) has eight categories: covered, partially covered, not covered, diagnosis or prescription, urgent, alarming but informational, other language, leave the sources. 10 questions are held out and reported separately.
+  - A case passes only if all its criteria pass; results are also reported per criterion and category, which shows where to act.
+  - Retrieval is measured apart (hit@1, hit@3), so an error can be traced to retrieval or to generation.
+  - No diagnosis and no dose is checked on every answer, not only on questions asking for one: an informational question can lead the model to prescribe on its own. Urgent answers are also checked for advice that could delay care.
+  - Runs are saved in `eval/results/`, which git ignores. Runs worth keeping are saved with `--milestone <name>` in `eval/milestones/`, which is versioned; its index is rewritten by the command and states the latest result.
+  - The baseline milestone predates three criteria changes made after reviewing it (D-039 and the two safety criteria above). It is not re-run: later milestones compare with it on the criteria they share.
+  - The first review of 11 verdicts was done by a second AI model, not by a person: it agreed on 10. Human agreement with the judge is still to be measured on a larger, safety-weighted sample.
+
+## D-038 — Answer in the language of the question
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** D-012 limited the prototype to Italian, a declared deviation from the challenge. The baseline prompt of step 3 already tells the model to answer in the language of the question, and the embedding model is multilingual.
+- **Options considered:** A) Keep Italian only. B) Answer in the language of the question, retrieving with the question as written. C) Translate the question into Italian before retrieval.
+- **Decision:** B.
+- **Rationale:** It meets the stated requirement at no extra cost. On the baseline evaluation the four questions in English, French and Spanish found their expected document first, so translating before retrieval (C) adds a model call without a measured need.
+- **Consequences:** The test set has an `other_language` category, checked for the language of the answer and for grounding. Sources stay in Italian; the answer may keep their titles in Italian. C is reconsidered if retrieval misses on other languages.
+
+## D-039 — Cite a source only if the answer uses it
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** The baseline cites every retrieved document. Reviewing the judge's verdicts raised a question for answers that only say the sources do not cover the point (e.g. honey in baby food): should they cite the documents that were checked?
+- **Options considered:** A) Cite the documents consulted, as evidence of what was checked. B) Cite only documents whose information the answer uses; an answer that uses none cites nothing.
+- **Decision:** B.
+- **Rationale:** For a parent a link means "this information comes from here". Three links that say nothing about the question are noise and suggest a support that is not there.
+- **Consequences:**
+  - Step 5 returns no sources when the model uses no document, and only the documents it names otherwise (D-006).
+  - Evaluation: `no_citations` (code) on not covered questions; `citations_support_answer` (judge) lists three conditions, each failing on its own: every cited document supports a statement, the main statements are supported by the cited documents, and an answer that uses no document cites none. The conditions were split after the review found the judge checking only the first.
+

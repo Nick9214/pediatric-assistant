@@ -9,7 +9,6 @@ dependencies = [
     "numpy>=2.5.5",
     "openai>=3.72.0",
     "pydantic>=2.14.4",
-    "pypdf>=7.4.0",
     "tiktoken>=0.14.0",
     "uvicorn>=0.58.0",
 ]

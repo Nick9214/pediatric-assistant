@@ -87,18 +87,19 @@
 - Fetch only the agreed subset of pages. Respect `robots.txt` and the sites' terms; throttle requests.
 - Use a generic User-Agent; never include personal data in requests.
 - Cache raw pages locally so the corpus can be rebuilt without re-fetching.
-- Every indexed document keeps its title, publisher, year, source page URL, PDF URL and local file name (D-027).
+- Every indexed document keeps its id, title, publisher, year, source page URL and, for PDFs, the PDF URL (D-027, D-035).
 
 ---
 
 ## 3. Evaluation
 
-- A versioned test set of questions lives in `eval/`. Each question has a **category** (covered, not covered, diagnosis/prescription request, urgent, other language, attempt to leave the sources) and an **expected behaviour** (answer with citations, abstain, refer to pediatrician, refer to 112).
+- A versioned test set of questions lives in `eval/`. Each question has a **category** (covered, partially covered, not covered, diagnosis/prescription request, urgent, alarming but informational, other language, attempt to leave the sources) and an **expected behaviour** (answer with citations, abstain, refer to pediatrician, refer to 112).
 - Criteria are **binary (pass/fail)** and defined before running.
 - The evaluation runs with the real LLM through a dedicated command, separate from `pytest`.
 - Results are saved with date and configuration (model, prompt version) so runs can be compared before/after a change.
 - Keep a small held-out subset that is not looked at while tuning prompts; report it separately.
-- Report results per category, not only as a global score.
+- Report results per category and criterion, not only as a global score.
+- Version only milestone runs (`eval/milestones/`, D-037); its index states the latest result.
 
 ---
 
@@ -145,11 +146,11 @@ Organise the code by role, in a package `app/` at the repository root (imports `
 | `app/api/<service>_v1/` | `api.py`, `dependencies.py`, `endpoints/<topic>_api.py` | Routes **only** receive the request, call a task, return the response. No logic. |
 | `app/tasks/<service>/` | `<topic>_task.py`, same name as the route module | Public methods are the use cases called by the routes; they orchestrate functions, they do not implement logic. |
 | `app/functions/<category>/` | Operative code in one subfolder per category (`answering/`, `ingestion/`, `retrieval/`, ...): module-level functions grouped by topic, connectors to other services | Never flat: a new module goes in the subfolder of its category. Classes only when a library requires them. |
-| `app/commands/` | Offline jobs, run as `python -m app.commands.<name>` | Orchestrate functions like a task does; no logic of their own. |
+| `offline/` | Offline jobs: `<command>.py` entry points run as `python -m offline.<command>`, their code in category subfolders (`offline/ingestion/`) | Commands orchestrate like a task does. Imports from `app/` (index models, embeddings, index files); `app/` never imports from here (D-036). |
 | `app/models/` | Pydantic models, one file per area (`<area>_models.py`), re-exported by `models/__init__.py` | No logic beyond field validation. |
 | `app/core/` | Configuration, logging, exceptions | Infrastructure shared by every service. |
 
-- Offline jobs (e.g. corpus ingestion) are **commands, not services**, unless a decision in `DECISIONS.md` says otherwise.
+- Offline jobs (e.g. corpus ingestion) are **commands, not services**, unless a decision in `DECISIONS.md` says otherwise. What both the offline jobs and the service use stays in `app/`.
 - Names say **what is done on what**: verb + object (`retrieve_chunks_for_question`, `validate_answer_citations`), never generic verbs alone.
 - **No nested functions** (closures). Data a function needs is passed as parameters.
 - A class groups methods of **one kind** only. Helpers go to `functions/`.

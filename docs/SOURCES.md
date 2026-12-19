@@ -1,5 +1,7 @@
 # Sources exploration
 
+> The corpus actually indexed is the curated JSON of 26 SIP pages described in D-035. This page records the earlier exploration and the access rules, which still apply.
+
 Findings from exploring the SIN and SIP websites (2026-12-16), used to decide the corpus scope, how to split pages into chunks, and how to ingest them.
 
 ## 1. Access rules

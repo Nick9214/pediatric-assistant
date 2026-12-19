@@ -7,6 +7,11 @@ __pycache__/
 .env
 config.toml
 
-# Source PDFs and the built index stay local until D-011 is closed
-data/raw/*.pdf
+# The corpus (full text of the source pages) and the built index stay local
+# until D-011 is closed; data/raw/ holds the PDFs used before D-035
+data/corpus/
 data/index/
+data/raw/
+
+# Evaluation runs; the ones worth keeping go to eval/milestones/ (versioned)
+eval/results/

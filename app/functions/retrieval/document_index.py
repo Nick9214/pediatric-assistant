@@ -13,7 +13,7 @@ from app.models import DocumentIndex
 
 DOCUMENTS_FILE_NAME = "documents.json"
 EMBEDDINGS_FILE_NAME = "embeddings.npy"
-BUILD_INDEX_COMMAND = "uv run --env-file .env python -m app.commands.build_index"
+BUILD_INDEX_COMMAND = "uv run --env-file .env python -m offline.build_index"
 
 
 def check_embeddings_match_documents(
