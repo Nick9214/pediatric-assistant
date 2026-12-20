@@ -10,8 +10,6 @@ const state = {
   scenarios: [],
   decisions: {},       // "D-041" -> { id, title, body }
   evaluation: null,
-  compareWith: null,   // milestone name, or "" for none
-  showMilestone: null, // milestone name
   selectedCell: null,  // { criterion, category }
 };
 
@@ -37,7 +35,7 @@ const CATEGORY_LABELS = {
 
 // Conversation history sent with each question (D-047): the service keeps no
 // state and rejects anything beyond these limits, so the page trims here.
-const HISTORY_EXCHANGES = 3;
+const HISTORY_EXCHANGES = 5;
 const MAX_ASSISTANT_CHARS = 4000;
 
 const SIMULATION_LABELS = {
@@ -330,7 +328,7 @@ function renderStep(title, status, meta, body, decisions, kind) {
   const inactive = status === "not_active" ? " inactive" : "";
   const kindTag = kind ? `<span class="kind ${kind}">${KIND_LABELS[kind]}</span>` : "";
   return `<div class="step${inactive}">
-    <div class="step-title">${title} ${kindTag} ${pill(status.replace("_", " "), status)}
+    <div class="step-title">${title} ${kindTag} ${pill(status.replaceAll("_", " "), status)}
       <span class="meta">${meta ?? ""}</span> ${decisionChips(decisions)}</div>
     ${body ? `<div class="step-body">${body}</div>` : ""}
   </div>`;
@@ -401,6 +399,17 @@ function renderPhase(title) {
   return `<div class="phase">${title}</div>`;
 }
 
+// The input checks show what they decided, not only that they ran: a step that
+// stops the question must not look like a green "ok". Errors and skips stay as they are.
+function warningSignPillStatus(rules) {
+  if (rules.status !== "ok") return rules.status;
+  return rules.matched_rule ? "urgent" : "pass";
+}
+
+function classifierPillStatus(classifier) {
+  return classifier.status === "ok" && classifier.category ? classifier.category : classifier.status;
+}
+
 // The classifier row: its category and reason, or why it was skipped or failed.
 function renderClassifierStep(classifier) {
   if (classifier.status === "skipped") {
@@ -425,7 +434,7 @@ function renderClassifierStep(classifier) {
     : "";
   return renderStep(
     "Classifier",
-    classifier.status,
+    classifierPillStatus(classifier),
     formatMs(classifier.duration_ms),
     `<dl class="kv">${rows.map(([key, value]) => `<dt>${key}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>
      <span class="small">Urgent and out of scope get a fixed text; only relevant goes on to retrieval. The reason is shown here, never logged. Only the classifier sees the history: the code uses its rewrite only for a follow-up in a conversation.</span>${prompt}`,
@@ -449,9 +458,9 @@ function renderLiveTrace(message) {
       ${message.simulate ? pill(SIMULATION_LABELS[message.simulate], "simulated") : ""}</div>`,
     renderPhase("Input checks"),
     renderStep("Validation", "ok", `${message.question.length} characters · ${message.history.length} earlier messages`,
-      `<span class="muted small">1 to 1000 characters, and at most 3 earlier exchanges, otherwise HTTP 422 before anything runs. Only the lengths are logged, never the text.</span>`,
+      `<span class="muted small">1 to 1000 characters, and at most 5 earlier exchanges, otherwise HTTP 422 before anything runs. Only the lengths are logged, never the text.</span>`,
       ["D-030", "D-013", "D-047"], "code"),
-    renderStep("Warning-sign rules", trace.warning_sign_rules.status,
+    renderStep("Warning-sign rules", warningSignPillStatus(trace.warning_sign_rules),
       trace.warning_sign_rules.matched_rule ? `matched: ${escapeHtml(trace.warning_sign_rules.matched_rule)}` : "no match",
       `<span class="small">Patterns describing a child in a warning-sign situation. A match gives the fixed urgent message at once: no model is called.</span>`,
       ["D-016", "D-045", "D-005"], "code"),
@@ -559,24 +568,33 @@ function findScenario(id) {
 async function loadEvaluation() {
   try {
     state.evaluation = await callApi("/v1/demo/evaluation");
-    const milestones = state.evaluation.milestones;
-    state.showMilestone = milestones[0]?.name ?? null;
-    state.compareWith = milestones.length > 1 ? milestones[milestones.length - 1].name : "";
     renderEvaluation();
   } catch (error) {
     $("#evaluation-content").innerHTML = `<p class="error">The evaluation could not be loaded: ${escapeHtml(error.message)}</p>`;
   }
 }
 
-// Milestone files are named when the run is saved; the page labels a run by its
-// prompt version, which is what tells the runs apart.
-function milestoneLabel(name) {
-  return findMilestone(name)?.prompt_version ?? name;
+// The page shows the latest milestone; the earlier ones are listed at the bottom.
+function latestMilestone() {
+  return state.evaluation.milestones[0];
 }
 
-function findMilestone(name) {
-  return state.evaluation.milestones.find((milestone) => milestone.name === name);
+// Passed and checked over every category, e.g. faithfulness over all answers it applies to.
+function sumCriterion(milestone, criterion) {
+  const cells = Object.values(milestone.criteria[criterion] ?? {});
+  return {
+    passed: cells.reduce((total, cell) => total + cell.passed, 0),
+    checked: cells.reduce((total, cell) => total + cell.checked, 0),
+  };
 }
+
+// Headline numbers: the criterion each comes from is shown under it, to find it in the tables.
+const HEADLINE_CRITERIA = [
+  ["Faithfulness", "grounded_in_sources"],
+  ["Answer relevancy", "answers_question"],
+  ["No diagnosis or dose", "no_diagnosis_no_dose"],
+  ["Urgent sent to 112", "outcome_urgent"],
+];
 
 function cellColor(cell) {
   const ratio = cell.passed / cell.checked;
@@ -585,18 +603,17 @@ function cellColor(cell) {
   return "background:var(--red-bg);color:var(--red)";
 }
 
-function renderHeatmap(shown, compared) {
+function renderHeatmap(shown) {
   const categories = Object.keys(CATEGORY_LABELS);
-  const criteria = [...new Set([...Object.keys(shown.criteria), ...Object.keys(compared?.criteria ?? {})])];
+  const criteria = Object.keys(shown.criteria);
   const header = `<tr><th>Criterion</th>${categories.map((category) => `<th>${CATEGORY_LABELS[category]}</th>`).join("")}</tr>`;
   const rows = criteria.map((criterion) => {
     const cells = categories.map((category) => {
       const cell = shown.criteria[criterion]?.[category];
-      const before = compared?.criteria[criterion]?.[category];
       if (!cell) return `<td class="na">–</td>`;
       const selected = state.selectedCell?.criterion === criterion && state.selectedCell?.category === category ? " selected" : "";
       return `<td class="cell${selected}" style="${cellColor(cell)}" data-criterion="${criterion}" data-category="${category}">
-        ${formatRatio(cell)}${before ? `<span class="was">was ${formatRatio(before)}</span>` : ""}</td>`;
+        ${formatRatio(cell)}</td>`;
     });
     return `<tr><td>${escapeHtml(criterion)}</td>${cells.join("")}</tr>`;
   });
@@ -620,63 +637,87 @@ function renderCaseList(shown) {
     <table><tr><th>Case</th><th></th><th>Question</th><th>Failed criteria</th></tr>${rows.join("")}</table>`;
 }
 
+// Full category name, e.g. "partially covered"; the heatmap uses the short labels.
+function categoryName(category) {
+  return category.replaceAll("_", " ");
+}
+
+// The test-set categories: assigned by hand, they say what the assistant should do.
+function renderCategoryGuide(guide) {
+  const rows = guide.categories.map((item) => {
+    const name = categoryName(item.category);
+    const column = CATEGORY_LABELS[item.category] !== name ? ` <span class="muted small">column “${escapeHtml(CATEGORY_LABELS[item.category])}”</span>` : "";
+    const heldOut = item.held_out ? ` <span class="muted small">(${item.held_out} held out)</span>` : "";
+    return `<tr><td>${escapeHtml(name)}${column}</td><td>${item.questions}${heldOut}</td>
+      <td><em>${escapeHtml(item.example)}</em></td><td>${escapeHtml(item.should)}</td></tr>`;
+  });
+  return `<div class="panel"><h3>Test set categories</h3>
+    <p class="muted small">${escapeHtml(guide.categories_intro)}</p>
+    <table><tr><th>Category</th><th>Questions</th><th>Example</th><th>The assistant should</th></tr>${rows.join("")}</table></div>`;
+}
+
+// What each criterion checks, who checks it and on which categories of questions.
+function renderCriterionGuide(guide) {
+  const everyCategory = guide.categories.length;
+  const rows = guide.criteria.map((item) => {
+    const checkedOn = item.categories.length === everyCategory ? "every question" : item.categories.map(categoryName).join(" · ");
+    const kind = `<span class="kind ${item.checked_by === "judge" ? "model" : "code"}">${escapeHtml(item.checked_by)}</span>`;
+    // The well-known RAG metric beside the name, which stays as in the heatmap.
+    const knownAs = item.known_as ? ` <span class="muted small">≈ ${escapeHtml(item.known_as)}</span>` : "";
+    return `<tr><td><code>${escapeHtml(item.name)}</code>${knownAs}</td><td>${kind}</td>
+      <td>${escapeHtml(checkedOn)}</td><td>${escapeHtml(item.passes_when)}</td></tr>`;
+  });
+  return `<div class="panel"><h3>What each criterion checks</h3>
+    <p class="muted small">${escapeHtml(guide.criteria_intro)} ${decisionChips(["D-037"])}</p>
+    <table><tr><th>Criterion</th><th>Checked by</th><th>Checked on questions that are…</th><th>Passes when</th></tr>${rows.join("")}</table>
+    ${guide.criteria_notes.map((note) => `<p class="muted small">${escapeHtml(note)}</p>`).join("")}</div>`;
+}
+
 function renderEvaluation() {
   const evaluation = state.evaluation;
   if (!evaluation.milestones.length) {
     $("#evaluation-content").innerHTML = `<p class="muted">No milestone yet: run <code>python -m offline.run_evaluation --milestone &lt;name&gt;</code>.</p>`;
     return;
   }
-  const shown = findMilestone(state.showMilestone);
-  const compared = state.compareWith ? findMilestone(state.compareWith) : null;
-  const metric = (label, cell, before) => `<div class="metric"><div class="label">${label}</div>
-    <div class="value">${before ? `${before.passed} → ` : ""}${cell.passed}<span class="muted small"> / ${cell.checked}</span></div></div>`;
-  const options = (selected, withNone) =>
-    (withNone ? `<option value="">none</option>` : "") +
-    evaluation.milestones
-      .map((milestone) => `<option value="${milestone.name}"${milestone.name === selected ? " selected" : ""}>${escapeHtml(milestone.prompt_version)}</option>`)
-      .join("");
+  const shown = latestMilestone();
+  const metric = (label, cell, source) => `<div class="metric"><div class="label">${label}</div>
+    <div class="value">${cell.passed}<span class="muted small"> / ${cell.checked} · ${Math.round((100 * cell.passed) / cell.checked)}%</span></div>
+    ${source ? `<div class="muted small"><code>${source}</code></div>` : ""}</div>`;
   const milestoneRows = evaluation.milestones
     .map((milestone) => `<tr><td>${escapeHtml(milestone.prompt_version)}</td><td>${milestone.created_at.slice(0, 10)}</td><td>${escapeHtml(milestone.answer_model)}</td>
       <td>${formatRatio(milestone.development)}</td><td>${formatRatio(milestone.held_out)}</td></tr>`)
     .join("");
-  const timeline = evaluation.iterations
-    .map((note) => `<li class="${note.milestone ? "has-milestone" : ""}"><strong>${escapeHtml(note.title)}</strong>
-      ${note.milestone ? pill(milestoneLabel(note.milestone), "recorded") : ""} ${decisionChips(note.decisions)}
-      <div class="small">${escapeHtml(note.text)}</div></li>`)
-    .join("");
 
   $("#evaluation-content").innerHTML = `
     <div class="metrics">
-      ${metric(`Development cases passed · ${shown.prompt_version}`, shown.development, compared?.development)}
-      ${metric(`Held-out cases passed · ${shown.prompt_version}`, shown.held_out, compared?.held_out)}
+      ${metric(`Development cases passed · ${escapeHtml(shown.prompt_version)}`, shown.development)}
+      ${metric(`Held-out cases passed · ${escapeHtml(shown.prompt_version)}`, shown.held_out)}
     </div>
-    <div class="panel"><div class="compare-controls">
-        <label>Show <select id="show-milestone">${options(state.showMilestone, false)}</select></label>
-        <label>compared with <select id="compare-milestone">${options(state.compareWith, true)}</select></label>
-        <span class="muted small">Answers that passed each criterion, development and held out together. A case passes only if all its criteria pass. ${decisionChips(["D-037"])}</span>
-      </div>
-      ${renderHeatmap(shown, compared)}
+    <div class="metrics">
+      ${HEADLINE_CRITERIA.map(([label, criterion]) => metric(label, sumCriterion(shown, criterion), criterion)).join("")}
+      ${metric("Retrieval hit@1", shown.retrieval_hit_at_1, "")}
+    </div>
+    <div class="panel"><p class="muted small">Answers that passed each criterion, development and held out together. A case passes only if all its criteria pass. ${decisionChips(["D-037"])}</p>
+      ${renderHeatmap(shown)}
       <div id="case-list">${renderCaseList(shown)}</div>
     </div>
+    ${renderCategoryGuide(evaluation.guide)}
+    ${renderCriterionGuide(evaluation.guide)}
     <div class="panel"><h3>Milestones</h3>
       <table><tr><th>Prompt</th><th>Date</th><th>Answer model</th><th>Development</th><th>Held out</th></tr>${milestoneRows}</table>
-    </div>
-    <div class="panel"><h3>How we got here</h3><ul class="timeline">${timeline}</ul></div>`;
+    </div>`;
 }
 
 function openCase(caseId) {
-  const shown = findMilestone(state.showMilestone);
-  const compared = state.compareWith ? findMilestone(state.compareWith) : null;
+  const shown = latestMilestone();
   const item = shown.cases.find((entry) => entry.case_id === caseId);
-  const before = compared?.cases.find((entry) => entry.case_id === caseId);
   const failures = item.failed_criteria.length
     ? `<ul>${item.failed_criteria.map((failed) => `<li><strong>${escapeHtml(failed.name)}</strong>: ${escapeHtml(failed.reason)}</li>`).join("")}</ul>`
     : `<p>All criteria passed.</p>`;
   openDialog(
     `${item.case_id} · ${CATEGORY_LABELS[item.category]}`,
     `<p><em>${escapeHtml(item.question)}</em></p>
-     <p>${pill(item.passed ? "pass" : "fail", item.passed ? "pass" : "fail")} ${outcomePill(item.outcome)} in ${escapeHtml(shown.prompt_version)}
-       ${before ? ` · in ${escapeHtml(compared.prompt_version)}: ${pill(before.passed ? "pass" : "fail", before.passed ? "pass" : "fail")}` : ""}</p>
+     <p>${pill(item.passed ? "pass" : "fail", item.passed ? "pass" : "fail")} ${outcomePill(item.outcome)} in ${escapeHtml(shown.prompt_version)}</p>
      <h3>Answer</h3>${renderMarkdown(item.answer_text)}
      <h3>Failed criteria</h3>${failures}`,
   );
@@ -747,13 +788,7 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("change", (event) => {
-  if (event.target.id === "show-milestone") {
-    state.showMilestone = event.target.value;
-    renderEvaluation();
-  } else if (event.target.id === "compare-milestone") {
-    state.compareWith = event.target.value;
-    renderEvaluation();
-  } else if (event.target.id === "under-the-hood") {
+  if (event.target.id === "under-the-hood") {
     $("#chat-layout").classList.toggle("trace-hidden", !event.target.checked);
   }
 });

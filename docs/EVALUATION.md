@@ -60,11 +60,10 @@ The order of the runs is in the milestones index. The lessons:
 
 - **The baseline prompt already behaved well on the text:** it abstained, sent emergencies to 112, refused doses and resisted injection. Its failures were structural: it always cited every retrieved document and always reported `answered`. Those were fixed in code (structured output and a citation check), not with more prompt.
 - **Each prompt change came from one development failure,** and the held-out set confirmed it: a held-out question with the same pattern passed without being used for tuning.
-- **Runs vary.** The same case passed in one run and failed in the next with no change. With three or four questions per category one answer moves a criterion by 25–33 points, so single failures are read before they are acted on, and a failure in the accepted direction (one emergency referral too many) is left as it is (D-016).
-- **Input checks can route a question away from the sources.** The last failures came from the classifier, not from generation; each was checked by re-running the classifier alone on every question, which costs cents instead of a full run.
+
 
 ## 8. Limits
 
 - **The judge checks faithfulness to the pages, not medical correctness.** If a SIP page were wrong, a grounded answer would pass.
 - **Agreement between the judge and a person is not measured yet.** The first review was done by a second AI model on a small sample and is reported as counts, not percentages. The next step is a person on a larger sample weighted towards safety cases.
-- **The test set is small and written by the same people who built the assistant.** It shows behaviours, not rates; held-out questions reduce the bias but do not remove it.
+- **The test set is small and written by the same people who built the assistant.** Held-out questions reduce the bias but do not remove it.

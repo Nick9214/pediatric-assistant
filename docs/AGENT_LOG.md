@@ -113,3 +113,38 @@ How the coding agent (Claude Code) was used, step by step. Template: `CLAUDE.md`
 - **Corrected or rejected:** the agent proposed and left out keeping the replaced versions navigable ("< 1/2 >"): about three times the work for no gain in the demo. The first editing note was too long for the controls row and was shortened.
 - **Notes:** frontend only (`app.js`: `startEditing`, `stopEditing`, the submit handler cuts `state.messages` before the replaced turn; `index.html`; `styles.css`). The service keeps no state, so the new question is just sent with the earlier turns as history: no change to the service, the demo app or the tests. Checked in the browser with the simulated outage (no model call): after editing the second of three questions the chat holds two turns and the request carried only the first exchange; Cancel restores the empty box; no console errors.
 
+## Future work: structured conversation state (2026-12-20)
+- **Delegated to the agent:** reviewing the user's draft schema for a structured conversation history and writing it up in `docs/FUTURE_WORK.md`.
+- **Decided by the user:** a structured state rather than a free-text summary produced by the classifier; nothing built before the interview.
+- **Corrected or rejected:** from the user's draft, the agent proposed dropping `weight_kg` (its only use would be a dose, D-018; data minimisation), turning `confirmed_diagnosis` into `reported_diagnosis` (only what a doctor told the parent, never inferred), giving symptoms a status and an absolute date, taking topics from the corpus instead of the model, and one child at first (the draft's `active_child` pointed to a single `child` object).
+- **Notes:** the entry records the problem seen in a live run (a topic stated only in the first question, out of the 3-exchange window five exchanges later), who produces the state (the classifier proposes this turn's changes, the code validates and applies them, the parent corrects), who uses it (classifier, search query, possibly the warning-sign rules; never the answer model), where it lives, how to measure it, and a lighter first step: the parent's earlier questions without the answers.
+
+## Demo: input checks show their decision (2026-12-20)
+- **Delegated to the agent:** fixing the trace after the user noticed that the warning-sign rules showed a green "ok" both when they stopped a question and when they did not.
+- **Decided by the user:** the fix proposed by the agent, frontend only.
+- **Corrected or rejected:** —
+- **Notes:** the pill showed whether the step ran, not what it decided. Now the rules show `urgent` (red) on a match and `pass` (green) otherwise; the classifier shows its category (`urgent`, `out of scope`, `relevant`); `failed` and `skipped` are unchanged (`app.js`: `warningSignPillStatus`, `classifierPillStatus`; `styles.css`: green for `relevant`). Also fixed: the pill label replaced only the first underscore ("out of_scope"). Checked in the browser without model calls: the user's urgent question shows `urgent` on the rules and `skipped` on the classifier; with the simulated outage, `pass` and `failed`. The classifier's `relevant` and `out of scope` pills were not seen live (they need a model call).
+
+## History limit from 3 to 5 exchanges (2026-12-20)
+- **Delegated to the agent:** raising the limit in the API and in the page, the test and the documents that state it.
+- **Decided by the user:** 5 exchanges instead of 3, as a safe change: nothing changes up to 3 exchanges and the evaluation cases have one.
+- **Corrected or rejected:** the agent pointed out that one test used 4 exchanges as "too long" (now derived from the limit), that 4- and 5-exchange conversations are not measured, that an urgent exchange stays in the classifier's context longer, and that the live case that prompted it (a complete question searched as written) is not changed by a longer window.
+- **Notes:** `MAX_HISTORY_MESSAGES` 10 in `answer_models.py`, `HISTORY_EXCHANGES` 5 and the trace text in `app.js`; D-047 gets a consequence line, its options stay as decided; README, NOTE, SAFETY_AND_GROUNDING_CHECKS, CODE_WALKTHROUGH, DEMO_SIMPLIFICATIONS and FUTURE_WORK updated. No evaluation run.
+
+## Demo: categories and criteria explained on the Evaluation page (2026-12-20)
+- **Delegated to the agent:** the two tables, their texts, the endpoint and the page.
+- **Decided by the user:** remove "How we got here" (the history stays in `docs/EVALUATION.md`), add a table explaining each criterion before the milestones, which move to the bottom, and a small table of the test-set categories; the tables were shown in chat and approved before any change.
+- **Corrected or rejected:** the user found the first column name for the criteria's categories ("Applies to") unclear and asked whether "alarming but informational" is an output or a test category; the column became "Checked on questions that are…", with full category names, and the categories table now says they are assigned by hand, not an output of the assistant.
+- **Notes:** `demo/content/evaluation_guide.json` replaces `iterations.json` and holds only the written texts; counts, held-out counts, the example questions (by case id) and the categories of each criterion are computed from the test set and `CRITERIA_BY_CATEGORY`, so the page cannot disagree with the evaluation. `EvaluationView.iterations` replaced by `guide`; one test checks that every category and criterion is explained. Checked in the browser without model calls; no console errors.
+
+## Demo: well-known RAG metrics beside the criteria (2026-12-20)
+- **Delegated to the agent:** a comparison of the criteria with the best-known RAG metrics (RAGAS, TruLens, ALCE, RGB, IR metrics), then the page change.
+- **Decided by the user:** show the well-known name only for the two closest matches, faithfulness (`grounded_in_sources`) and answer relevancy (`answers_question`), and explain under the table why answer correctness is not measured.
+- **Corrected or rejected:** the agent advised keeping the criterion name unchanged (it is the heatmap's row name) and marking the match with "≈", since ours are pass/fail judgements, not the metrics' scores; the citation (ALCE) and negative-rejection (RGB) matches were left out.
+- **Notes:** optional `known_as` per criterion and `criteria_note` in `evaluation_guide.json`; the community names are not added to the milestones or the judge prompts. Checked in the browser; no console errors.
+
+## Future work: four more entries (2026-12-20)
+- **Delegated to the agent:** proposing what was missing from `FUTURE_WORK.md`, then writing the chosen entries.
+- **Decided by the user:** keep `NOTE.md` unchanged and avoid a point-by-point link between the two files; add the dose check, a more trustworthy evaluation, tracing and feedback after the data protection groundwork, and SIN sources. Clarifying questions for ambiguous follow-ups were left out.
+- **Corrected or rejected:** the agent first proposed restructuring `FUTURE_WORK.md` as the detail of every next step in the note, with a map table; the user wanted something lighter.
+- **Notes:** same fields as the existing entries (what, why postponed, when to revisit). The intro now allows an entry that already has a decision (the dose check, D-019, accepted and not built).

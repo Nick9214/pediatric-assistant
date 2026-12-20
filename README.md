@@ -75,7 +75,7 @@ Models are in `app/models/answer_models.py`. Example:
 }
 ```
 
-A blank question or one longer than 1000 characters returns HTTP 422. So does a history that is not complete user/assistant exchanges starting with the user, that has more than 6 messages, or a user message over 1000 characters or an assistant message over 4000: the service does not cut it (D-047). The service keeps no state: the client sends the history with each question.
+A blank question or one longer than 1000 characters returns HTTP 422. So does a history that is not complete user/assistant exchanges starting with the user, that has more than 10 messages (5 exchanges), or a user message over 1000 characters or an assistant message over 4000: the service does not cut it (D-047). The service keeps no state: the client sends the history with each question.
 
 The demo app (§4) also serves the page and four demo endpoints, which are not part of the service's contract (models in `demo/models/demo_models.py`):
 
@@ -84,7 +84,7 @@ The demo app (§4) also serves the page and four demo endpoints, which are not p
 | GET | `/demo/` | The demo page |
 | POST | `/v1/demo/answers` | `{question, history?, simulate?}` → the same `AnswerResponse` as `/v1/answers`, plus the trace of each step. `simulate` injects `invalid_citation` or `outage` |
 | GET | `/v1/demo/scenarios` | The preset scenarios, with their test-set question and their latest recorded result |
-| GET | `/v1/demo/evaluation` | Every milestone (totals, criterion × category, cases with the judge's reasons) and the history of the iterations |
+| GET | `/v1/demo/evaluation` | Every milestone (totals, criterion × category, cases with the judge's reasons) and what each test-set category and criterion means |
 | GET | `/v1/demo/decisions` | The entries of `DECISIONS.md` |
 
 The interactive documentation is at `http://localhost:8000/docs` while the service runs.
@@ -126,9 +126,9 @@ uv run --env-file .env uvicorn demo.main_demo:app --port 8000
 ```
 
 The page has three views; every D-xxx opens its decision:
-- **Chat**: a conversation with the assistant; each question is sent with the last 3 exchanges, *Edit* on a question replaces it and drops the turns after it, and *New chat* clears them all. With *Under the hood* on, the trace of every step, each marked as decided by code or by a model: input checks (rule, classifier, follow-up rewrite, query used), retrieval scores, the model's structured output with prompt, tokens and estimated cost, the citation check and the assembly. *Inject failure* simulates an invented citation or an OpenAI outage.
+- **Chat**: a conversation with the assistant; each question is sent with the last 5 exchanges, *Edit* on a question replaces it and drops the turns after it, and *New chat* clears them all. With *Under the hood* on, the trace of every step, each marked as decided by code or by a model: input checks (rule, classifier, follow-up rewrite, query used), retrieval scores, the model's structured output with prompt, tokens and estimated cost, the citation check and the assembly. *Inject failure* simulates an invented citation or an OpenAI outage.
 - **Scenarios**: 16 preset questions grouped by theme, each with what it shows and the expected behaviour; *Run live* asks the service, *Recorded* replays the latest milestone's answer and verdicts without calling OpenAI.
-- **Evaluation**: the milestones, a criterion × category comparison of two runs, each case with the judge's reasons, and the history of the iterations.
+- **Evaluation**: the latest milestone's headline numbers and criterion × category table, each case with the judge's reasons, a table of the test-set categories and one of what each criterion checks, and the list of milestones.
 
 Run the tests (no network calls):
 
@@ -229,10 +229,10 @@ demo/                        demo-only backend; imports from app/ and offline/, 
   functions/recording_client.py   OpenAI client that forwards, records and injects failures
   functions/answer_trace.py       recorded calls -> trace of each step
   functions/scenarios.py          scenarios linked to the test set and the latest milestone
-  functions/evaluation_view.py    milestones condensed for the page
+  functions/evaluation_view.py    milestones condensed for the page, categories and criteria explained
   functions/decisions.py          DECISIONS.md split into entries
   models/demo_models.py      trace, scenario and evaluation models
-  content/                   scenarios.json, iterations.json
+  content/                   scenarios.json, evaluation_guide.json
 frontend/                    the demo page: index.html, styles.css, app.js (no build step)
 docs/                        the one-page note, safety and grounding checks, why the knowledge base,
                              retrieval and evaluation are built this way, code walkthrough, demo

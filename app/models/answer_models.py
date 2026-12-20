@@ -5,10 +5,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# Limits of the conversation history (D-047). Three exchanges are enough to resolve
-# "and at 8 months?" or "and if he also vomits?"; more would only add tokens. The
+# Limits of the conversation history (D-047). One exchange is enough to resolve
+# "and at 8 months?" or "and if he also vomits?"; five keep the topic of a longer
+# conversation in view for a few hundred tokens more per classifier call. The
 # assistant's limit is higher because its answers are longer than the questions.
-MAX_HISTORY_MESSAGES = 6
+MAX_HISTORY_MESSAGES = 10
 MAX_USER_MESSAGE_CHARS = 1000
 MAX_ASSISTANT_MESSAGE_CHARS = 4000
 

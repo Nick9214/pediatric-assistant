@@ -5,7 +5,7 @@ A prototype that answers parents' questions about their children's health from 2
 ## Architecture
 
 ```
-question (+ last 3 exchanges) → warning-sign rules OR classifier (+ follow-up rewrite)
+question (+ last 5 exchanges) → warning-sign rules OR classifier (+ follow-up rewrite)
   → retrieval → structured answer → citation check in code → answer + fixed disclaimer
 ```
 

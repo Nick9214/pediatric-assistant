@@ -94,7 +94,7 @@ sequenceDiagram
     D-->>P: {response, trace}
 ```
 
-1. `demo_api.py:create_traced_answer` receives the question, the history the page built from the chat (`app.js:buildHistory`: the last 3 exchanges, answers without the disclaimer) and the optional failure to inject.
+1. `demo_api.py:create_traced_answer` receives the question, the history the page built from the chat (`app.js:buildHistory`: the last 5 exchanges, answers without the disclaimer) and the optional failure to inject.
 2. `demo_task.py:DemoTask.answer_with_trace` wraps the service's OpenAI client in `recording_client.py:RecordingOpenAIClient` and builds a new `AnswersTask` around it, with the index and settings loaded at startup.
 3. The task runs exactly as for `POST /v1/answers` (steps 3–8 above). The recording client forwards each call and keeps the embedded text and its vector, the messages sent, the structured output, the tokens and the timings. With `outage` it raises an `OpenAIError` on every model call, so the classifier, the first one, fails; with `invalid_citation` it adds the id `SIP-999` to the model's output before the task reads it.
 4. `answer_trace.py:build_answer_trace` turns the record into one entry per step. It ranks every document again with `rank_documents_by_similarity` on the recorded vector, to show the documents left out, and repeats `validate_answer_citations` on the output the task received, so the trace cannot disagree with the service.
@@ -135,6 +135,7 @@ sequenceDiagram
 | What an answer must do in each category | `prompts/judge/criteria/` (criteria texts) and `offline/evaluation/criteria.py:CATEGORY_CRITERIA` |
 | The judge model or its instructions | `offline/run_evaluation.py:JUDGE_MODEL`, `prompts/judge/judge_instructions.txt` |
 | The preset scenarios of the demo | `demo/content/scenarios.json` (each `case_id` must be in `eval/test_set.json`) |
+| The texts explaining the test-set categories and the criteria on the Evaluation page | `demo/content/evaluation_guide.json` (counts, examples and the categories of each criterion are read from the test set and `offline/evaluation/criteria.py`) |
 | What the trace shows for each step | `demo/functions/answer_trace.py` and `demo/models/demo_models.py` |
 | The failures the demo can simulate | `demo/functions/recording_client.py` and `Simulation` in `demo/models/demo_models.py` |
 | The demo page | `frontend/` |

@@ -45,7 +45,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    Q(["Question + last exchanges"]) --> V["⚙️ Validation: question 1–1000 characters,<br/>history of at most 3 complete exchanges<br/>otherwise HTTP 422 · D-030, D-047"]
+    Q(["Question + last exchanges"]) --> V["⚙️ Validation: question 1–1000 characters,<br/>history of at most 5 complete exchanges<br/>otherwise HTTP 422 · D-030, D-047"]
     V --> RF["⚙️ Warning-sign rules on the current question:<br/>14 situations, 3 with an age · D-016, D-045"]
     RF -->|"sign found: the classifier is not called<br/>(OR with the classifier · D-016)"| UM["⚙️ Fixed urgent message: 112 first<br/>no retrieval, no disclaimer · D-005, D-044"]
     RF -->|no sign| CL["🤖 Classifier: reason, follow-up?, standalone question,<br/>then urgent / out of scope / relevant<br/>D-004, D-014, D-044, D-047"]
@@ -83,7 +83,7 @@ flowchart TD
 
 | Check | What it does | Nature | Status | Ref. | Measured by |
 |---|---|---|---|---|---|
-| Validation | Rejects a blank question or one over 1000 characters, and a history outside the contract: more than 3 exchanges, not user/assistant in order, messages too long. HTTP 422, no cut on the server | ⚙️ | ✅ | D-030, D-047 | pytest |
+| Validation | Rejects a blank question or one over 1000 characters, and a history outside the contract: more than 5 exchanges, not user/assistant in order, messages too long. HTTP 422, no cut on the server | ⚙️ | ✅ | D-030, D-047 | pytest |
 | Warning-sign rules | 14 patterns of **situations**, not topics ("stops breathing", not "apnoea"): 11 from the corpus pages, 5 common signs the corpus does not state; 3 pair an age with a symptom. Italian only; they read the current question, never the history | ⚙️ | ✅ | D-016, D-045 | `outcome_urgent` |
 | Classifier | `gpt-6.1-terra`: `reason`, `is_follow_up`, `standalone_question`, then `category`, judged on the rewritten question. Urgent if the rules **or** the classifier say so | 🤖 | ✅ | D-004, D-014, D-044, D-047 | `outcome_urgent` (urgency stated only in context), `outcome_out_of_scope` |
 | Search query for follow-ups | The rewrite is used only if there is a history, the model says follow-up and the rewrite is not empty; otherwise the question as written. The same text goes to retrieval and to the answer model, which never sees the history. No clarification branch | ⚙️ + 🤖 | ✅ | D-047 | hit@1 on the query used; the judge sees the conversation, so a wrong rewrite fails `answers_question` |

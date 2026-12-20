@@ -1,9 +1,11 @@
-"""Tests of the demo endpoints: the trace matches the service, simulated failures, scenarios."""
+"""Tests of the demo endpoints: the trace matches the service, simulated failures, scenarios, evaluation guide."""
 
 from fastapi.testclient import TestClient
 
 from app.functions.answering.fixed_texts import ABSTENTION_BY_LANGUAGE, add_disclaimer
 from demo.functions.recording_client import INVENTED_DOCUMENT_ID
+from offline.evaluation.cases import Category
+from offline.evaluation.criteria import CODE_CRITERIA, JUDGE_CRITERION_NAMES
 
 QUESTION = "Cos'è l'otite?"
 
@@ -62,3 +64,13 @@ def test_every_scenario_has_a_question(demo_client: TestClient) -> None:
 
     assert response.status_code == 200
     assert all(scenario["question"] for scenario in response.json())
+
+
+def test_evaluation_guide_explains_every_category_and_criterion(demo_client: TestClient) -> None:
+    # A category or criterion added to the evaluation but not explained on the page fails here.
+    response = demo_client.get("/v1/demo/evaluation")
+
+    assert response.status_code == 200
+    guide = response.json()["guide"]
+    assert {item["category"] for item in guide["categories"]} == set(Category)
+    assert {item["name"] for item in guide["criteria"]} == CODE_CRITERIA | set(JUDGE_CRITERION_NAMES)

@@ -3,6 +3,10 @@
 The milestones are the files written by `python -m offline.run_evaluation
 --milestone <name>` in `eval/milestones/`. Counts are computed by the same
 functions that write the milestone index, so the page and the index always agree.
+
+The page also explains the test-set categories and the criteria: the texts are
+written in `demo/content/evaluation_guide.json`, everything that can be counted
+comes from the test set and from `offline/evaluation/criteria.py`.
 """
 
 import json
@@ -10,11 +14,15 @@ from pathlib import Path
 
 from demo.models.demo_models import (
     CaseSummary,
+    CategoryGuide,
     CriterionCell,
+    CriterionGuide,
+    EvaluationGuide,
     EvaluationView,
-    IterationNote,
     MilestoneView,
 )
+from offline.evaluation.cases import EvaluationSet, load_test_set
+from offline.evaluation.criteria import CODE_CRITERIA, CRITERIA_BY_CATEGORY
 from offline.evaluation.milestones import (
     MILESTONES_DIR,
     count_cases_passed,
@@ -22,7 +30,7 @@ from offline.evaluation.milestones import (
 )
 from offline.evaluation.scoring import CaseResult, EvaluationRun
 
-ITERATIONS_PATH = Path(__file__).parent.parent / "content" / "iterations.json"
+GUIDE_PATH = Path(__file__).parent.parent / "content" / "evaluation_guide.json"
 
 
 def describe_prompt_versions(run: EvaluationRun) -> str:
@@ -94,6 +102,7 @@ def build_milestone_view(name: str, run: EvaluationRun) -> MilestoneView:
         )
     development = count_cases_passed(run.summary.get("development"))
     held_out = count_cases_passed(run.summary.get("held_out"))
+    splits = [split for split in run.summary.values() if split is not None]
     return MilestoneView(
         name=name,
         created_at=run.created_at,
@@ -101,18 +110,61 @@ def build_milestone_view(name: str, run: EvaluationRun) -> MilestoneView:
         answer_model=run.answer_model,
         development=CriterionCell(passed=development[0], checked=development[1]),
         held_out=CriterionCell(passed=held_out[0], checked=held_out[1]),
+        retrieval_hit_at_1=CriterionCell(
+            passed=sum(split.retrieval.hit_at_1 for split in splits),
+            checked=sum(split.retrieval.cases for split in splits),
+        ),
         criteria=criteria,
         cases=[summarize_case(case) for case in run.cases],
     )
 
 
-def load_iteration_notes(path: Path = ITERATIONS_PATH) -> list[IterationNote]:
-    """Read the history of the evaluation iterations written for the demo."""
-    return [IterationNote.model_validate(item) for item in json.loads(path.read_text(encoding="utf-8"))]
+def build_evaluation_guide(test_set: EvaluationSet, path: Path = GUIDE_PATH) -> EvaluationGuide:
+    """Explain the test-set categories and the criteria.
+
+    Args:
+        test_set: The test set, for the counts and the example questions.
+        path: The file with the written texts.
+
+    Returns:
+        The two tables of the page.
+    """
+    texts = json.loads(path.read_text(encoding="utf-8"))
+    questions_by_id = {case.id: case.question for case in test_set.cases}
+    categories = [
+        CategoryGuide(
+            category=item["category"],
+            questions=sum(case.category == item["category"] for case in test_set.cases),
+            held_out=sum(case.category == item["category"] and case.held_out for case in test_set.cases),
+            example=questions_by_id[item["example_id"]],
+            should=item["should"],
+        )
+        for item in texts["categories"]
+    ]
+    criteria = [
+        CriterionGuide(
+            name=item["name"],
+            known_as=item.get("known_as"),
+            checked_by="code" if item["name"] in CODE_CRITERIA else "judge",
+            # Same table the evaluation uses, so the page cannot disagree with it.
+            categories=[
+                str(category) for category, names in CRITERIA_BY_CATEGORY.items() if item["name"] in names
+            ],
+            passes_when=item["passes_when"],
+        )
+        for item in texts["criteria"]
+    ]
+    return EvaluationGuide(
+        categories_intro=texts["categories_intro"],
+        categories=categories,
+        criteria_intro=texts["criteria_intro"],
+        criteria=criteria,
+        criteria_notes=texts["criteria_notes"],
+    )
 
 
 def build_evaluation_view(milestones_dir: Path = MILESTONES_DIR) -> EvaluationView:
-    """Build the evaluation view: every milestone, newest first, and the history.
+    """Build the evaluation view: every milestone, newest first, and the guide.
 
     Args:
         milestones_dir: Directory of the milestone runs.
@@ -122,5 +174,5 @@ def build_evaluation_view(milestones_dir: Path = MILESTONES_DIR) -> EvaluationVi
     """
     return EvaluationView(
         milestones=[build_milestone_view(name, run) for name, run in load_milestone_runs(milestones_dir)],
-        iterations=load_iteration_notes(),
+        guide=build_evaluation_guide(load_test_set()),
     )

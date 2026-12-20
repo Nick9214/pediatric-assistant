@@ -363,6 +363,8 @@ class MilestoneView(BaseModel):
         answer_model: The answer model.
         development: Development cases passed and total.
         held_out: Held-out cases passed and total.
+        retrieval_hit_at_1: Questions with an expected document found first, and total,
+            development and held out together.
         criteria: Criterion → category → cell.
         cases: Every case of the run.
     """
@@ -373,24 +375,67 @@ class MilestoneView(BaseModel):
     answer_model: str
     development: CriterionCell
     held_out: CriterionCell
+    retrieval_hit_at_1: CriterionCell
     criteria: dict[str, dict[str, CriterionCell]]
     cases: list[CaseSummary]
 
 
-class IterationNote(BaseModel):
-    """One step of the evaluation history (what changed and why).
+class CategoryGuide(BaseModel):
+    """One test-set category, as the evaluation page explains it.
 
     Attributes:
-        title: Short title.
-        milestone: The milestone it produced, if any.
-        text: What happened.
-        decisions: Related decisions.
+        category: The category, assigned by hand to each question.
+        questions: How many questions of the test set have it.
+        held_out: How many of them are held out.
+        example: One question of the category, taken from the test set.
+        should: What the assistant should do with such a question.
     """
 
-    title: str
-    milestone: str | None = None
-    text: str
-    decisions: list[str]
+    category: str
+    questions: int
+    held_out: int
+    example: str
+    should: str
+
+
+class CriterionGuide(BaseModel):
+    """One evaluation criterion, as the evaluation page explains it.
+
+    Attributes:
+        name: The criterion name, as in the milestones.
+        known_as: The well-known RAG metric with the same idea (e.g. "faithfulness"), if any.
+        checked_by: "code" (exact check on the response's fields) or "judge" (LLM).
+        categories: The categories of the questions it is checked on.
+        passes_when: When it passes, in one sentence.
+    """
+
+    name: str
+    known_as: str | None = None
+    checked_by: str
+    categories: list[str]
+    passes_when: str
+
+
+class EvaluationGuide(BaseModel):
+    """What the test-set categories and the criteria mean.
+
+    The texts come from `demo/content/evaluation_guide.json`; counts, examples and
+    the categories of each criterion come from the test set and from
+    `offline/evaluation/criteria.py`, so they cannot drift from what the evaluation runs.
+
+    Attributes:
+        categories_intro: Text above the categories table.
+        categories: The categories, in the order of the test set.
+        criteria_intro: Text above the criteria table.
+        criteria: The criteria.
+        criteria_notes: Paragraphs below the criteria table.
+    """
+
+    categories_intro: str
+    categories: list[CategoryGuide]
+    criteria_intro: str
+    criteria: list[CriterionGuide]
+    criteria_notes: list[str]
 
 
 class Decision(BaseModel):
@@ -408,12 +453,12 @@ class Decision(BaseModel):
 
 
 class EvaluationView(BaseModel):
-    """The milestones, newest first, and the history of the iterations.
+    """The milestones, newest first, and what the categories and criteria mean.
 
     Attributes:
         milestones: The milestone runs, newest first.
-        iterations: The history, oldest first.
+        guide: The categories and criteria explained.
     """
 
     milestones: list[MilestoneView]
-    iterations: list[IterationNote]
+    guide: EvaluationGuide

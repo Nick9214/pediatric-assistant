@@ -81,7 +81,7 @@ class DemoTask:
         return load_scenarios()
 
     def read_evaluation(self) -> EvaluationView:
-        """Return the evaluation milestones and the history of the iterations."""
+        """Return the evaluation milestones and what the categories and criteria mean."""
         return build_evaluation_view()
 
     def list_decisions(self) -> list[Decision]:

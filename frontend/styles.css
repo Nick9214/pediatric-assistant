@@ -69,7 +69,7 @@ main { padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
 .scenario-banner ul { margin: 4px 0 0; padding-left: 18px; }
 
 .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 6px; white-space: nowrap; }
-.pill.answered, .pill.pass, .pill.ok { background: var(--green-bg); color: var(--green); }
+.pill.answered, .pill.pass, .pill.ok, .pill.relevant { background: var(--green-bg); color: var(--green); }
 .pill.not_covered, .pill.partially_covered, .pill.skipped { background: var(--amber-bg); color: var(--amber); }
 .pill.urgent, .pill.fail, .pill.failed { background: var(--red-bg); color: var(--red); }
 .pill.out_of_scope, .pill.unavailable, .pill.not_active, .pill.neutral, .pill.model_text, .pill.fixed_text {background: var(--gray-bg); color: var(--gray); }
@@ -116,15 +116,10 @@ table { border-collapse: collapse; font-size: 13px; width: 100%; }
 th, td { border-bottom: 1px solid var(--border); padding: 5px 6px; text-align: left; vertical-align: top; }
 th { font-weight: 600; color: var(--muted); }
 .heatmap td.cell { text-align: center; cursor: pointer; border-radius: 4px; border: 2px solid var(--surface); min-width: 70px; }
-.heatmap td.cell .was { display: block; font-size: 11px; opacity: 0.75; }
 .heatmap td.cell.selected { outline: 2px solid var(--accent); }
 .heatmap td.na { text-align: center; color: #c4c4c0; }
-.compare-controls { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 14px; }
 .case-row { cursor: pointer; }
 .case-row:hover { background: var(--bg); }
-.timeline { list-style: none; padding: 0; margin: 0; }
-.timeline li { border-left: 3px solid var(--border); padding: 4px 0 10px 12px; }
-.timeline li.has-milestone { border-left-color: var(--accent); }
 
 dialog { border: 1px solid var(--border); border-radius: 12px; padding: 0; width: min(820px, 92vw); max-height: 85vh; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
