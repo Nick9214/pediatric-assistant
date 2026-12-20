@@ -25,9 +25,13 @@ INVENTED_DOCUMENT_ID = "SIP-999"
 
 @dataclass
 class RecordedEmbeddingCall:
-    """One embeddings call: the question vector and the time taken."""
+    """One embeddings call: the text embedded, its vector and the time taken.
+
+    The text is the question, or the classifier's rewrite of a follow-up (D-047).
+    """
 
     model: str
+    text: str
     duration_ms: float
     vector: np.ndarray
 
@@ -91,6 +95,7 @@ class RecordingOpenAIClient:
         self.record.embedding_calls.append(
             RecordedEmbeddingCall(
                 model=model,
+                text=input[first.index],
                 duration_ms=duration_ms,
                 vector=np.array(first.embedding, dtype=np.float32),
             )

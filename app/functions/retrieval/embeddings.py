@@ -1,6 +1,6 @@
 """Turn texts into vectors with the OpenAI embeddings API.
 
-Used at ingestion for the documents and, from step 2, for each question.
+Used at ingestion for the documents and, at answer time, for each question.
 """
 
 from operator import attrgetter

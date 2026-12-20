@@ -1,6 +1,6 @@
-"""Prompt of the answering model (step 5: structured output, D-006, D-007).
+"""Prompt of the answering model (structured output, D-006, D-007).
 
-Rules 1-8 are those of the baseline (`baseline-v1`, step 3), so the evaluation
+Rules 1-8 are those of the baseline (`baseline-v1`), so the evaluation
 compares the added structure and checks, not new rules. What changes: rule 2 also
 covers questions the documents answer only in part, or only for a different
 situation (added in grounded-v2); rule 9 keeps ids and links out of the text; and
@@ -17,8 +17,8 @@ from app.core.prompts import load_prompt
 
 ANSWER_PROMPT_VERSION = "grounded-v3"
 
-# Rule 5 is deliberately generic: the list of red flags comes from the sources and
-# is enforced by code in step 6 (D-016), not written from general knowledge here.
+# Rule 5 is deliberately generic: the warning signs are enforced before this model
+# is called, by the rules and the classifier of the input checks (D-016, D-045).
 # Rule 8 and the tags built by `build_question_message` separate instructions from
 # data, a minimal defence against instructions hidden in the text (D-021).
 # The citation rule ("only documents the answer uses") is D-039; the code then

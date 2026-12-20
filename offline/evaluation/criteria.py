@@ -1,4 +1,4 @@
-"""What each category of question must get right (D-012).
+"""What each category of question must get right (D-037).
 
 Two kinds of criteria:
 - code criteria check the response's fields (outcome, cited URLs): exact, free, and

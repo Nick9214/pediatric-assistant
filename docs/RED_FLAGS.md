@@ -1,6 +1,6 @@
 # Warning signs (draft for D-016)
 
-Draft list of the situations that must lead to an immediate referral to 112, the emergency room or the pediatrician. It is used now to write the urgent questions of the test set (step 4) and becomes deterministic rules in code in step 6 (D-016). Signs are taken from the corpus pages where possible; each one names its source.
+Draft list of the situations that must lead to an immediate referral to 112, the emergency room or the pediatrician. It was used to write the urgent questions of the test set and became the deterministic rules of the input checks (D-016). Signs are taken from the corpus pages where possible; each one names its source.
 
 **Status:** implemented as rules in `app/functions/input_checks/warning_sign_rules.py` (D-045), including the five signs below. Not clinical guidance: it only records what the sources say.
 

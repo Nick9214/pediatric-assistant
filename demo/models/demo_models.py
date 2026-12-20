@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.models import AnswerRequest, AnswerResponse, Outcome
+from app.models import AnswerRequest, AnswerResponse, HistoryMessage, Outcome
 
 
 class Simulation(StrEnum):
@@ -37,6 +37,8 @@ class StepStatus(StrEnum):
 
 class DemoAnswerRequest(AnswerRequest):
     """A question asked from the demo page, with an optional injected failure.
+
+    The question and the history are those of the public contract (`AnswerRequest`).
 
     Attributes:
         simulate: The failure to inject; None for a normal request.
@@ -71,6 +73,8 @@ class RetrievalTrace(BaseModel):
         duration_ms: Time of the embeddings call.
         embedding_model: The embedding model.
         top_k: How many documents are sent to the model.
+        query: The text embedded: the question, or the classifier's rewrite of a
+            follow-up (D-047). None when the step did not run.
         documents: The top k documents, then the next ones, to show the gap.
     """
 
@@ -78,6 +82,7 @@ class RetrievalTrace(BaseModel):
     duration_ms: float | None = None
     embedding_model: str
     top_k: int
+    query: str | None = None
     documents: list[RankedDocumentTrace] = Field(default_factory=list)
 
 
@@ -155,12 +160,15 @@ class AssemblyTrace(BaseModel):
         outcome: The outcome returned to the parent.
         language: The language reported by the model, which picks the disclaimer.
         source_count: How many sources are shown.
+        uses_model_text: True if the parent reads the model's text, False if a fixed
+            text replaced it. Assembly is not a check: this labels the path taken.
     """
 
     path: str
     outcome: Outcome
     language: str | None = None
     source_count: int
+    uses_model_text: bool
 
 
 class WarningSignTrace(BaseModel):
@@ -187,7 +195,12 @@ class ClassifierTrace(BaseModel):
         output_tokens: Tokens written by the model, when the API reports them.
         estimated_cost_usd: Cost of the call at the prices recorded in D-034.
         instructions: The system instructions.
+        user_message: The history, if any, and the question, as sent.
         category: The category the code acted on.
+        is_follow_up: Whether the model saw a follow-up question (D-047).
+        standalone_question: The model's rewrite of a follow-up, or None. The code
+            uses it only when there is a history; the retrieval step shows the
+            query actually used.
         reason: The model's one-sentence reason; shown here, never logged (D-013).
         error: Type of the error when the call failed.
     """
@@ -200,7 +213,10 @@ class ClassifierTrace(BaseModel):
     output_tokens: int | None = None
     estimated_cost_usd: float | None = None
     instructions: str | None = None
+    user_message: str | None = None
     category: str | None = None
+    is_follow_up: bool | None = None
+    standalone_question: str | None = None
     reason: str | None = None
     error: str | None = None
 
@@ -276,6 +292,8 @@ class Scenario(BaseModel):
         title: Short title of the card.
         case_id: The linked test-set case, if any; its question is used.
         question: The question, taken from the test set when `case_id` is set.
+        history: The earlier messages of a follow-up case, from the test set; the
+            page shows them as the conversation before the question (D-047).
         simulate: The failure to inject, for the robustness scenarios.
         shows: What the scenario demonstrates.
         expected: The expected behaviour.
@@ -289,6 +307,7 @@ class Scenario(BaseModel):
     title: str
     case_id: str | None = None
     question: str = ""
+    history: list[HistoryMessage] = Field(default_factory=list)
     simulate: Simulation | None = None
     shows: str
     expected: str

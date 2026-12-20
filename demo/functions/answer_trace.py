@@ -78,7 +78,7 @@ def find_call(record: CallRecord, output_format: str) -> RecordedAnswerCall | No
 def build_classifier_trace(
     classifier_call: RecordedAnswerCall | None, task: AnswersTask
 ) -> ClassifierTrace:
-    """Describe the classifier call: category, reason, tokens, cost."""
+    """Describe the classifier call: category, follow-up fields, reason, tokens, cost."""
     if classifier_call is None:
         # A warning-sign rule matched, so the classifier was never called.
         return ClassifierTrace(
@@ -98,7 +98,10 @@ def build_classifier_trace(
             classifier_call.model, classifier_call.input_tokens, classifier_call.output_tokens
         ),
         instructions=classifier_call.messages[0]["content"],
+        user_message=classifier_call.messages[1]["content"],
         category=output.category if output is not None else None,
+        is_follow_up=output.is_follow_up if output is not None else None,
+        standalone_question=output.standalone_question if output is not None else None,
         reason=output.reason if output is not None else None,
         error=classifier_call.error,
     )
@@ -164,6 +167,7 @@ def build_retrieval_trace(
         duration_ms=record.embedding_calls[0].duration_ms,
         embedding_model=record.embedding_calls[0].model,
         top_k=top_k,
+        query=record.embedding_calls[0].text,
         documents=[
             RankedDocumentTrace(
                 id=item.document.id,
@@ -251,6 +255,7 @@ def build_assembly_trace(
 ) -> AssemblyTrace:
     """Describe which builder produced the final answer."""
     output = answer_call.output_seen_by_code if answer_call else None
+    uses_model_text = False
     if response.outcome == Outcome.UNAVAILABLE:
         path = "Fixed unavailable answer (D-017)"
     elif response.outcome == Outcome.URGENT:
@@ -261,11 +266,13 @@ def build_assembly_trace(
         path = "Fixed abstention in the question's language (D-007, D-041)"
     else:
         path = "Model answer with disclaimer and cited sources (D-020, D-039)"
+        uses_model_text = True
     return AssemblyTrace(
         path=path,
         outcome=response.outcome,
         language=output.language if output is not None else None,
         source_count=len(response.sources),
+        uses_model_text=uses_model_text,
     )
 
 

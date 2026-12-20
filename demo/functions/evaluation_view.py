@@ -28,8 +28,8 @@ ITERATIONS_PATH = Path(__file__).parent.parent / "content" / "iterations.json"
 def describe_prompt_versions(run: EvaluationRun) -> str:
     """Label a run by its prompts: the answer prompt, plus the classifier's when the run had one.
 
-    The answer prompt alone no longer tells runs apart: step-5-v3 and step-6a share
-    `grounded-v3` and differ by the classifier.
+    The answer prompt alone no longer tells runs apart: several milestones share
+    `grounded-v3` and differ by the classifier's prompt.
     """
     if run.classifier_prompt_version is None:
         return run.prompt_version
@@ -37,7 +37,7 @@ def describe_prompt_versions(run: EvaluationRun) -> str:
 
 
 def read_milestone_name(path: Path) -> str:
-    """Milestone name from a file name such as `20261219-131343_step-5-v3.json`."""
+    """Milestone name from a file name such as `20261219-104244_baseline.json`."""
     return path.stem.split("_", 1)[1]
 
 

@@ -1,4 +1,4 @@
-"""Structured output of the answering model (step 5, D-006, D-007).
+"""Structured output of the answering model (D-006, D-007, D-041).
 
 These models are internal: the code checks them and builds the API response from
 them; they never reach the frontend as they are.

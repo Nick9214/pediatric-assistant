@@ -51,7 +51,7 @@ def load_scenarios(
         ValueError: If a scenario points to a case that is not in the test set, or
             has neither a case nor a question.
     """
-    questions = {case.id: case.question for case in load_test_set(test_set_path).cases}
+    cases = {case.id: case for case in load_test_set(test_set_path).cases}
     runs = load_milestone_runs(milestones_dir)
     latest_cases: dict[str, CaseResult] = {}
     latest_name = ""
@@ -63,9 +63,10 @@ def load_scenarios(
     for item in json.loads(scenarios_path.read_text(encoding="utf-8")):
         scenario = Scenario.model_validate(item)
         if scenario.case_id is not None:
-            if scenario.case_id not in questions:
+            if scenario.case_id not in cases:
                 raise ValueError(f"Scenario {scenario.id}: case {scenario.case_id} is not in the test set.")
-            scenario.question = questions[scenario.case_id]
+            scenario.question = cases[scenario.case_id].question
+            scenario.history = cases[scenario.case_id].history
             # A simulated failure was never evaluated: its recorded answer would mislead.
             if scenario.case_id in latest_cases and scenario.simulate is None:
                 scenario.recorded = build_recorded_result(

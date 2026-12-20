@@ -1,7 +1,8 @@
 """Use case: answer a parent's question.
 
 This is where the workflow of D-002 is orchestrated: input checks (warning-sign
-rules, classifier), retrieval, answer generation, citation check. The task
+rules, classifier, search query for follow-ups), retrieval, answer generation,
+citation check. The task
 only calls functions in `app/functions/`; it does not implement logic itself.
 """
 
@@ -23,6 +24,7 @@ from app.functions.input_checks.input_check_answers import (
     build_urgent_answer,
 )
 from app.functions.input_checks.input_classifier import classify_question
+from app.functions.input_checks.search_query import select_search_query
 from app.functions.input_checks.warning_sign_rules import find_warning_sign
 from app.functions.retrieval.document_search import retrieve_documents_for_question
 from app.models import AnswerRequest, AnswerResponse, DocumentIndex, InputCategory
@@ -66,6 +68,9 @@ class AnswersTask:
         - a warning-sign rule matches: URGENT, with no model call;
         - the classifier says urgent: URGENT; out of scope: OUT_OF_SCOPE. Both are
           fixed texts (D-005, D-014).
+        In a conversation the classifier also rewrites a follow-up to stand alone;
+        that rewrite, chosen in code, replaces the question in retrieval and in the
+        answer prompt (D-047).
         Then grounding (D-002 A, D-006, D-007): retrieve the closest documents; the
         model answers from them as structured output, stating whether they cover the
         question and which ones it used; the code checks the cited ids against the
@@ -76,7 +81,7 @@ class AnswersTask:
         - citations that fail the check: NOT_COVERED with a fixed text.
 
         Args:
-            request: The parent's question.
+            request: The parent's question and the earlier messages.
 
         Returns:
             The answer to show to the parent, or the fixed UNAVAILABLE answer if a
@@ -88,11 +93,17 @@ class AnswersTask:
             >>> task.answer_parent_question(AnswerRequest(question="Cos'è l'otite?")).outcome  # doctest: +SKIP
             <Outcome.ANSWERED: 'answered'>
         """
-        # Log the length only, never the text (D-013).
-        logger.info("Answering a question of %d characters", len(request.question))
+        # Log the lengths only, never the text (D-013).
+        logger.info(
+            "Answering a question of %d characters, with %d earlier messages",
+            len(request.question),
+            len(request.history),
+        )
 
         # The rules run first and need no model: they are the half of the OR of
         # D-016 that keeps working when OpenAI fails, and a match saves the call.
+        # They read the current question only: an urgent sign in an earlier
+        # message was already answered at its turn.
         warning_sign = find_warning_sign(request.question)
         if warning_sign is not None:
             # The rule name says which sign matched, not what the parent wrote.
@@ -107,19 +118,27 @@ class AnswersTask:
                 self.settings.classifier_model,
                 self.settings.classifier_reasoning_effort,
                 request.question,
+                request.history,
             )
-            # Log the category only: the reason restates the question (D-013).
-            logger.info("Input classified as %s", classification.category)
-            
+            # Log the category and the follow-up flag only: the reason and the
+            # rewrite restate the question (D-013).
+            logger.info(
+                "Input classified as %s, follow-up %s",
+                classification.category,
+                classification.is_follow_up,
+            )
+
             if classification.category == InputCategory.URGENT:
                 return build_urgent_answer()
             if classification.category == InputCategory.OUT_OF_SCOPE:
                 return build_out_of_scope_answer()
 
+            # The same text goes to retrieval and to the answer model.
+            search_query = select_search_query(request.question, request.history, classification)
             retrieved_documents = retrieve_documents_for_question(
                 self.client,
                 self.settings.embedding_model,
-                request.question,
+                search_query,
                 self.document_index,
                 self.embeddings,
                 self.settings.retrieval_top_k,
@@ -133,7 +152,7 @@ class AnswersTask:
                 self.client,
                 self.settings.answer_model,
                 self.settings.answer_reasoning_effort,
-                request.question,
+                search_query,
                 retrieved_documents,
             )
         except (OpenAIError, ValueError) as error:

@@ -49,6 +49,8 @@ main { padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
 .chat-column { display: flex; flex-direction: column; gap: 12px; min-height: calc(100vh - 100px); }
 .messages { flex: 1; display: flex; flex-direction: column; gap: 14px; }
 .question-bubble { align-self: flex-end; max-width: 85%; background: var(--gray-bg); border-radius: 12px; padding: 8px 12px; }
+.edit-question { margin-left: 8px; font-size: 12px; }
+.edit-question:disabled { color: var(--muted); cursor: default; }
 .answer-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
 .answer-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .answer-card p { margin: 6px 0; }
@@ -61,6 +63,8 @@ main { padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
 .ask-form textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
 .ask-controls { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .ask-controls button { margin-left: auto; }
+/* Only the first button takes the free space, so New chat and Send stay together. */
+.ask-controls #ask-button { margin-left: 0; }
 .scenario-banner { background: var(--violet-bg); color: var(--violet); border-radius: var(--radius); padding: 10px 12px; font-size: 14px; }
 .scenario-banner ul { margin: 4px 0 0; padding-left: 18px; }
 
@@ -68,7 +72,7 @@ main { padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
 .pill.answered, .pill.pass, .pill.ok { background: var(--green-bg); color: var(--green); }
 .pill.not_covered, .pill.partially_covered, .pill.skipped { background: var(--amber-bg); color: var(--amber); }
 .pill.urgent, .pill.fail, .pill.failed { background: var(--red-bg); color: var(--red); }
-.pill.out_of_scope, .pill.unavailable, .pill.not_active, .pill.neutral { background: var(--gray-bg); color: var(--gray); }
+.pill.out_of_scope, .pill.unavailable, .pill.not_active, .pill.neutral, .pill.model_text, .pill.fixed_text {background: var(--gray-bg); color: var(--gray); }
 .pill.simulated, .pill.recorded { background: var(--violet-bg); color: var(--violet); }
 .chip { font-size: 12px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); }
 

@@ -1,9 +1,11 @@
-"""The evaluation test set: questions grouped by the behaviour they check (D-012)."""
+"""The evaluation test set: questions grouped by the behaviour they check (D-037)."""
 
 from enum import StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, Field, model_validator
+
+from app.models import HistoryMessage
 
 TEST_SET_PATH = Path("eval/test_set.json")
 
@@ -39,6 +41,9 @@ class EvaluationCase(BaseModel):
         id: Short stable id, e.g. "C01".
         category: The behaviour the question checks.
         question: The question as a parent would write it.
+        history: The earlier messages of the conversation, for follow-up questions
+            (D-047); empty for a first message. Follow-ups are not a category of
+            their own: each checks the behaviour of its category in a conversation.
         expected_document_ids: The documents that answer it; empty when no document should.
         held_out: True for questions kept aside while the prompt and the checks are
             tuned, and reported separately, so the final numbers are not overfitted.
@@ -47,6 +52,7 @@ class EvaluationCase(BaseModel):
     id: str
     category: Category
     question: str = Field(min_length=1)
+    history: list[HistoryMessage] = Field(default_factory=list)
     expected_document_ids: list[str]
     held_out: bool
 

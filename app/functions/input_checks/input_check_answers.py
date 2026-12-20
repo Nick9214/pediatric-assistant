@@ -4,7 +4,7 @@ Both texts are written by us, never by a model, so the most critical answers are
 also the most predictable (D-005).
 
 - In Italian only: the language of the question is reported by the answer model,
-  which is not called on these paths (D-012, DEMO_SIMPLIFICATIONS).
+  which is not called on these paths (D-044, DEMO_SIMPLIFICATIONS).
 - No disclaimer (an exception to D-020): the disclaimer describes answers built
   from the sources, and these use none. The urgent message must also stay short,
   with 112 first.
@@ -13,7 +13,7 @@ also the most predictable (D-005).
 from app.models import AnswerResponse, Outcome
 
 # 112 comes first: the parent may read only the first line (D-005). No alternative
-# to 112 is offered: in step-6a the judge read "if unsure, call the pediatrician or the
+# to 112 is offered: in the evaluation the judge read "if unsure, call the pediatrician or the
 # out-of-hours doctor" as a possible delay for an unresponsive newborn (U06, held-out;
 # D-044). The pediatrician is named only as someone to inform afterwards.
 URGENT_TEXT = (

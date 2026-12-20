@@ -30,9 +30,9 @@
     "decisions": ["D-044", "D-045", "D-016", "D-017"]
   },
   {
-    "title": "Next: follow-up questions",
-    "milestone": null,
-    "text": "The conversation history goes to the classifier, which rewrites a follow-up into a standalone question for retrieval; a question with no history is never rewritten.",
-    "decisions": ["D-008", "D-044"]
+    "title": "Follow-up questions",
+    "milestone": "step-6b",
+    "text": "The conversation history goes to the classifier, which rewrites a follow-up into a standalone question; the code uses the rewrite only in a conversation. The three follow-ups were answered from the expected page and an urgency stated only in context went to the urgent message; held-out 10/10. Two questions were routed away from the sources: a general question about ticks, sent out of scope, and a dose request for wheezing, sent to the urgent message, which no longer names the pediatrician.",
+    "decisions": ["D-047", "D-044"]
   }
 ]

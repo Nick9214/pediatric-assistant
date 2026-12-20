@@ -1,4 +1,4 @@
-"""Write a structured answer from the retrieved documents with one model call (step 5)."""
+"""Write a structured answer from the retrieved documents with one model call (D-041)."""
 
 from html import escape
 
@@ -14,7 +14,7 @@ def build_question_message(question: str, retrieved_documents: list[RetrievedDoc
 
     Each document is wrapped in a tag carrying its id, title, publisher and year.
     The model cites documents by this id (D-006). The format is the one the baseline
-    of step 3 used, so the evaluation compares only the added structure and checks.
+    used, so the evaluation compares only the added structure and checks.
     The LLM judge of the evaluation reuses it, to see what the model saw.
 
     Args:
@@ -68,6 +68,8 @@ def generate_grounded_answer(
             `pydantic.ValidationError`, a ValueError) or is missing, e.g. because
             the model refused to answer.
     """
+    # parse() sends the GroundedAnswer schema (through the `text_format` parameter) to the model and uses 
+    # Pydantic to validate the response and build a GroundedAnswer instance.
     response = client.responses.parse(
         model=answer_model,
         reasoning={"effort": reasoning_effort},

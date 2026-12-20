@@ -44,7 +44,8 @@ class DemoTask:
         and the answer (D-013).
 
         Args:
-            request: The question and, optionally, a failure to inject.
+            request: The question, the earlier messages and, optionally, a failure
+                to inject.
 
         Returns:
             The answer and its trace.
@@ -61,7 +62,9 @@ class DemoTask:
             self.answers_task.embeddings,
         )
         start = perf_counter()
-        response = traced_task.answer_parent_question(AnswerRequest(question=request.question))
+        response = traced_task.answer_parent_question(
+            AnswerRequest(question=request.question, history=request.history)
+        )
         total_ms = (perf_counter() - start) * 1000
         trace = build_answer_trace(
             request.question,

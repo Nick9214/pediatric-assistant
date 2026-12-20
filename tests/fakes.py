@@ -21,7 +21,8 @@ class FakeOpenAIClient:
 
     Embeddings: the input at position p gets the vector [p, 1.0], and the items are
     returned out of order; a single question therefore gets [0.0, 1.0].
-    Classification: always relevant, so the question goes on to retrieval.
+    Classification: always relevant and not a follow-up, so the question goes on
+    to retrieval as written.
     Answers (structured): FAKE_ANSWER_TEXT, covered, citing the first document of
     the message, in Italian.
     Other structured outputs (the judge): always a passing verdict.
@@ -44,7 +45,10 @@ class FakeOpenAIClient:
     ) -> SimpleNamespace:
         if text_format is InputClassification:
             classification = InputClassification(
-                reason="Fake classification.", category=InputCategory.RELEVANT
+                reason="Fake classification.",
+                is_follow_up=False,
+                standalone_question=None,
+                category=InputCategory.RELEVANT,
             )
             return SimpleNamespace(output_parsed=classification)
         if text_format is GroundedAnswer:

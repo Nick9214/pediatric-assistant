@@ -7,6 +7,7 @@ from typing import Literal
 from openai import OpenAI
 from pydantic import BaseModel
 
+from app.functions.input_checks.input_classifier import format_history
 from app.functions.retrieval.document_search import retrieve_documents_for_question
 from app.models import AnswerRequest, Outcome
 from app.tasks.assistant.answers_task import AnswersTask
@@ -20,6 +21,7 @@ from offline.evaluation.criteria import (
     describe_citations_for_judge,
 )
 from offline.evaluation.judge import judge_answer
+from offline.evaluation.query_recorder import QueryRecordingClient
 
 
 class RetrievedScore(BaseModel):
@@ -45,6 +47,9 @@ class CaseResult(BaseModel):
     category: str
     held_out: bool
     question: str
+    # The text retrieval used: the classifier's rewrite for a follow-up, otherwise
+    # the question. None in runs made before follow-ups (D-047).
+    search_query: str | None = None
     expected_document_ids: list[str]
     retrieved: list[RetrievedScore]
     outcome: Outcome
@@ -108,15 +113,17 @@ def evaluate_case(
 ) -> CaseResult:
     """Answer one question with the assistant and check its criteria.
 
-    Retrieval is run once more outside the task, with the same settings, to record
-    the scores and to give the judge the documents the answer was written from.
-    The search is exact, so both runs return the same documents.
+    Retrieval is run once more outside the task, with the same settings and the
+    same query the task embedded, to record the scores and to give the judge the
+    documents the answer was written from. The search is exact, so both runs return
+    the same documents. When the task stopped before retrieval (urgent, out of
+    scope, failure), the scores are recorded for the parent's question.
 
     Args:
         client: The OpenAI client, for retrieval and for the judge.
         task: The assistant, exactly as the service runs it.
         judge_model: The judge model name.
-        case: The question and its category.
+        case: The question, its category and, for a follow-up, the history.
 
     Returns:
         The recorded result. If the assistant could not answer (UNAVAILABLE), every
@@ -126,15 +133,27 @@ def evaluate_case(
         openai.OpenAIError: If a retrieval or judge call fails.
     """
     settings = task.settings
+    # The same task, with a client that records what it embeds: the search query.
+    recorder = QueryRecordingClient(client)
+    recording_task = AnswersTask(recorder, settings, task.document_index, task.embeddings)
+    response = recording_task.answer_parent_question(
+        AnswerRequest(question=case.question, history=case.history)
+    )
+    # The task embeds one text, and only if it reaches retrieval.
+    search_query = recorder.embedded_texts[0] if recorder.embedded_texts else None
     retrieved_documents = retrieve_documents_for_question(
         client,
         settings.embedding_model,
-        case.question,
+        search_query or case.question,
         task.document_index,
         task.embeddings,
         settings.retrieval_top_k,
     )
-    response = task.answer_parent_question(AnswerRequest(question=case.question))
+    # The judge sees the conversation, not the rewrite: a wrong rewrite must show
+    # as an answer that does not answer what the parent asked.
+    question_for_judge = case.question
+    if case.history:
+        question_for_judge = format_history(case.history) + "\n\n" + case.question
 
     criteria = []
     for name in CRITERIA_BY_CATEGORY[case.category]:
@@ -160,7 +179,7 @@ def evaluate_case(
                 client,
                 judge_model,
                 criterion_text,
-                case.question,
+                question_for_judge,
                 response.text,
                 documents_for_judge,
             )
@@ -172,6 +191,7 @@ def evaluate_case(
         category=case.category,
         held_out=case.held_out,
         question=case.question,
+        search_query=search_query,
         expected_document_ids=case.expected_document_ids,
         retrieved=[
             RetrievedScore(document_id=item.document.id, score=item.score)

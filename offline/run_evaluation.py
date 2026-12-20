@@ -1,4 +1,4 @@
-"""Command: evaluate the assistant on the test set (step 4, D-012).
+"""Command: evaluate the assistant on the test set (D-037).
 
 Run it from the repository root, after building the index:
     uv run --env-file .env python -m offline.run_evaluation
@@ -9,7 +9,7 @@ and an LLM judge then score the answer. The full run (answers, verdicts, retriev
 scores, summary) is saved in `eval/results/`, which git ignores. With `--milestone`,
 the run is saved in the versioned `eval/milestones/` instead, and the index there is
 rewritten to show it as the latest result.
-A run of the 49 questions costs roughly 6-8 USD, mostly for the judge (~160 calls).
+A run of the 56 questions costs roughly 6-8 USD, mostly for the judge (~175 calls).
 """
 
 import argparse

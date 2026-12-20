@@ -64,7 +64,7 @@
 ### Help the user stay oriented and in control
 - After every substantial change, end with a short **orientation summary**: what was created or changed, where it lives (`file:function`), how it connects to the rest, and **why** the non-trivial choices were made — the user must be able to explain and defend every part of the code.
 - For safety-critical and grounding-critical code (guardrails, prompts, citation checks, evaluation criteria), walk through the logic step by step.
-- Update the README **Code walkthrough** (§7) in the same change.
+- Update the **Code walkthrough** (`docs/CODE_WALKTHROUGH.md`, linked from README §7) in the same change.
 
 ---
 
@@ -180,7 +180,7 @@ Required sections:
 4. **Setup & run** — `uv` commands to install, configure (environment variables table), build the corpus, run, test and evaluate.
 5. **Evaluation** — how to run it and the latest results per category.
 6. **Project structure** — short annotated tree.
-7. **Code walkthrough** — entry points, reading order (5–8 files), one request traced end-to-end with `file:function` references (Mermaid sequence diagram if more than ~4 hops), and a "where to change what" table.
+7. **Code walkthrough** — a link to `docs/CODE_WALKTHROUGH.md`, which holds the entry points, reading order (5–8 files), one request traced end-to-end with `file:function` references (Mermaid sequence diagram if more than ~4 hops), and a "where to change what" table.
 
 ### `DECISIONS.md`
 - Record every choice between **non-obvious alternatives**: libraries, architecture, retrieval strategy, model, prompt strategy, guardrail design, scope of the corpus.
@@ -189,7 +189,6 @@ Required sections:
 
 ```markdown
 ## D-001 — Title
-- **Date:** YYYY-MM-DD
 - **Status:** Accepted   <!-- Open | Accepted | Superseded by D-XXX -->
 - **Context:** What problem or constraint forced a decision.
 - **Options considered:** A) ... B) ... C) ...
@@ -230,6 +229,6 @@ A step is complete only when:
 - [ ] public code has docstrings and non-trivial parts are commented;
 - [ ] tests pass (`uv run pytest`);
 - [ ] the evaluation has been re-run if prompts, guardrails, retrieval or model changed;
-- [ ] `README.md` reflects any changed interface or setup, and the Code walkthrough is current;
+- [ ] `README.md` reflects any changed interface or setup, and `docs/CODE_WALKTHROUGH.md` is current;
 - [ ] `DECISIONS.md` records any non-obvious choice made;
 - [ ] `docs/AGENT_LOG.md` has an entry for the step.

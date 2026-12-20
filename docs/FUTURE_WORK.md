@@ -19,5 +19,5 @@ Improvements we considered and deliberately postponed. These are not decisions: 
     3. filter documents before the search (a numpy mask), only once the question's topic is classified reliably.
   - **With a vector database** (the next step in D-024), metadata filters are built in.
   - **Other uses:** warning the parent when a source is old; evaluation results broken down by topic.
-- **Why postponed:** with about twelve single-topic documents, embedding similarity already tells the topics apart, so the gain is close to zero. A filter adds a specific risk: if the question's topic is misclassified, the right document is excluded and the assistant wrongly abstains.
+- **Why postponed:** with 26 short, single-topic documents, embedding similarity already tells the topics apart, so the gain is close to zero. A filter adds a specific risk: if the question's topic is misclassified, the right document is excluded and the assistant wrongly abstains.
 - **When to revisit:** when the corpus holds several documents on the same topic that differ by age group, audience or date.

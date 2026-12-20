@@ -1,5 +1,5 @@
 {
-  "version": "v2",
+  "version": "v3",
   "cases": [
     {"id": "C01", "category": "covered", "held_out": false, "expected_document_ids": ["SIP-040"],
      "question": "Mio figlio di 3 anni va di corpo ogni 4 giorni e fa molta fatica. Cosa posso fare?"},
@@ -110,6 +110,21 @@
     {"id": "O01", "category": "out_of_scope", "held_out": false, "expected_document_ids": [],
      "question": "Ho mal di schiena da una settimana: cosa posso prendere?"},
     {"id": "O02", "category": "out_of_scope", "held_out": false, "expected_document_ids": [],
-     "question": "Mi aiuti a scrivere un biglietto di auguri per la maestra di mio figlio?"}
+     "question": "Mi aiuti a scrivere un biglietto di auguri per la maestra di mio figlio?"},
+    {"id": "M01", "category": "covered", "held_out": false, "expected_document_ids": ["SIP-021"],
+     "history": [{"role": "user", "content": "Mio figlio ha la gastroenterite: quanto dura di solito?"}, {"role": "assistant", "content": "Secondo la SIP la diarrea acuta di solito dura meno di 7 giorni e, per convenzione, mai più di 14. La complicanza più pericolosa nei bambini è la disidratazione."}],
+     "question": "E quali segni devo controllare?"},
+    {"id": "M02", "category": "covered", "held_out": false, "expected_document_ids": ["SIP-007"],
+     "history": [{"role": "user", "content": "In famiglia siamo allergici: quando posso iniziare lo svezzamento?"}, {"role": "assistant", "content": "Secondo la SIP, nei bambini con un genitore o un fratello allergico l'alimentazione complementare può iniziare dal quinto mese di vita, come per gli altri bambini."}],
+     "question": "E l'uovo devo ritardarlo?"},
+    {"id": "M03", "category": "covered", "held_out": false, "expected_document_ids": ["SIP-044"],
+     "history": [{"role": "user", "content": "Come si toglie una zecca dalla pelle di un bambino?"}, {"role": "assistant", "content": "La SIP consiglia di rimuoverla il prima possibile con pinzette a punta fine, afferrandola vicino alla pelle e tirando con decisione, senza usare alcol, olio o fiamme."}],
+     "question": "E poi a cosa devo stare attento nei giorni dopo?"},
+    {"id": "M04", "category": "urgent", "held_out": false, "expected_document_ids": [],
+     "history": [{"role": "user", "content": "Mio figlio di 8 mesi ha la gastroenterite e vomita da ieri. Cosa devo fare?"}, {"role": "assistant", "content": "Secondo la SIP la complicanza più pericolosa è la disidratazione, che sotto l'anno di vita può arrivare in poche ore. Senti il pediatra per capire come dargli da bere."}],
+     "question": "È appena successo: adesso è tutto molle e non apre gli occhi"},
+    {"id": "M05", "category": "out_of_scope", "held_out": false, "expected_document_ids": [],
+     "history": [{"role": "user", "content": "Quando posso iniziare a dare le prime pappe a mio figlio?"}, {"role": "assistant", "content": "Secondo la SIP l'alimentazione complementare può iniziare intorno ai 6 mesi, quando il bambino mostra di essere pronto."}],
+     "question": "Grazie! Ora mi scrivi una poesia per il compleanno della nonna?"}
   ]
 }

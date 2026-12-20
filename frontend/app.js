@@ -6,6 +6,7 @@
 const state = {
   messages: [],        // one entry per question asked or replayed
   selectedMessage: null,
+  editingMessage: null, // index of the question being replaced, or null
   scenarios: [],
   decisions: {},       // "D-041" -> { id, title, body }
   evaluation: null,
@@ -34,12 +35,21 @@ const CATEGORY_LABELS = {
   out_of_scope: "out of scope",
 };
 
+// Conversation history sent with each question (D-047): the service keeps no
+// state and rejects anything beyond these limits, so the page trims here.
+const HISTORY_EXCHANGES = 3;
+const MAX_ASSISTANT_CHARS = 4000;
+
 const SIMULATION_LABELS = {
   invalid_citation: "Simulated: invalid citation",
   outage: "Simulated: OpenAI unavailable",
 };
 
 const $ = (selector) => document.querySelector(selector);
+
+// The empty chat and trace, as written in index.html, to restore on "New chat".
+const EMPTY_MESSAGES_HTML = $("#messages").innerHTML;
+const EMPTY_TRACE_HTML = $("#trace-panel").innerHTML;
 
 // ---------- helpers ----------
 
@@ -161,13 +171,76 @@ function addMessage(message) {
   return message;
 }
 
+// Cut an answer to the assistant limit, at the end of a sentence when there is one.
+function trimAnswer(text) {
+  if (text.length <= MAX_ASSISTANT_CHARS) return text;
+  const head = text.slice(0, MAX_ASSISTANT_CHARS);
+  const lastStop = head.lastIndexOf(". ");
+  return lastStop > 0 ? head.slice(0, lastStop + 1) : head;
+}
+
+// The last exchanges of the chat as the service expects them: user, assistant,
+// user, assistant... Failed requests are left out. The answer goes without its
+// disclaimer, which says nothing about the conversation.
+function buildHistory() {
+  const exchanges = state.messages
+    .filter((message) => message.status === "done")
+    .slice(-HISTORY_EXCHANGES);
+  return exchanges.flatMap((message) => [
+    { role: "user", content: message.question },
+    { role: "assistant", content: trimAnswer(splitDisclaimer(message.response.text, message.response.outcome).body) },
+  ]);
+}
+
+// Start replacing an earlier question: its text goes back in the box. On Send the
+// chat is cut before that turn, so the new question is sent with the earlier turns
+// only as history. The service keeps no state, so nothing else has to change.
+function startEditing(index) {
+  state.editingMessage = index;
+  $("#question").value = state.messages[index].question;
+  $("#editing-turn").textContent = index + 1;
+  $("#editing-note").hidden = false;
+  $("#question").focus();
+}
+
+function stopEditing() {
+  state.editingMessage = null;
+  $("#editing-note").hidden = true;
+}
+
+// Start an empty conversation: no messages, so no history.
+function newChat() {
+  stopEditing();
+  state.messages = [];
+  state.selectedMessage = null;
+  $("#messages").innerHTML = EMPTY_MESSAGES_HTML;
+  $("#trace-panel").innerHTML = EMPTY_TRACE_HTML;
+  renderScenarioBanner(null);
+}
+
+// The earlier exchanges of a test case, shown as the start of a new chat, so the
+// question that follows is sent with them as history.
+function showCaseHistory(scenario) {
+  for (let position = 0; position + 1 < scenario.history.length; position += 2) {
+    addMessage({
+      question: scenario.history[position].content,
+      scenario,
+      mode: "history",
+      status: "done",
+      response: { outcome: "answered", text: scenario.history[position + 1].content, sources: [] },
+    });
+  }
+}
+
 async function askQuestion(question, simulate, scenario) {
-  const message = addMessage({ question, simulate, scenario, mode: "live", status: "pending" });
+  // Read the history before the new message is added to the chat.
+  const history = buildHistory();
+  const message = addMessage({ question, simulate, scenario, mode: "live", status: "pending", history });
   $("#ask-button").disabled = true;
   try {
     const data = await callApi("/v1/demo/answers", {
       method: "POST",
-      body: JSON.stringify({ question, simulate: simulate || null }),
+      body: JSON.stringify({ question, history, simulate: simulate || null }),
     });
     message.response = data.response;
     message.trace = data.trace;
@@ -201,7 +274,10 @@ function renderAnswer(message) {
   if (message.status === "error") return `<div class="answer-card error">The demo request failed: ${escapeHtml(message.error)}</div>`;
   const { outcome, text, sources } = message.response;
   const { body, disclaimer } = splitDisclaimer(text, outcome);
-  const badges = [outcomePill(outcome)];
+  // An earlier exchange of a test case was not run: it has no outcome of its own.
+  const badges = message.mode === "history"
+    ? [pill("Earlier message of the test case", "recorded")]
+    : [outcomePill(outcome)];
   if (message.mode === "recorded") badges.push(pill(`Recorded · ${message.recorded.prompt_version}`, "recorded"));
   if (message.simulate) badges.push(pill(SIMULATION_LABELS[message.simulate], "simulated"));
   const sourceLinks = sources.length
@@ -221,8 +297,12 @@ function renderAnswer(message) {
 function renderChat() {
   const container = $("#messages");
   if (!state.messages.length) return;
+  // No edits while an answer is pending: the chat would be cut under the request.
+  const busy = state.messages.some((message) => message.status === "pending");
   container.innerHTML = state.messages
-    .map((message) => `<div class="question-bubble">${escapeHtml(message.question)}</div>${renderAnswer(message)}`)
+    .map((message) => `<div class="question-bubble">${escapeHtml(message.question)}
+      <button type="button" class="link edit-question" data-edit-message="${message.id}"${busy ? " disabled" : ""}
+        title="Replace this question: the turns from here on are dropped">Edit</button></div>${renderAnswer(message)}`)
     .join("");
   window.scrollTo({ top: document.body.scrollHeight });
   const selected = state.messages[state.selectedMessage];
@@ -279,6 +359,13 @@ function renderRankRows(documents, topK) {
   return rows.join("");
 }
 
+// The text that was embedded: the question, or the classifier's rewrite of a follow-up.
+function renderRetrievalQuery(query, question) {
+  if (!query) return "";
+  const note = query === question ? "the question as written" : "the classifier's rewrite of a follow-up";
+  return `<div class="small"><span class="label">Query</span> “${escapeHtml(query)}” <span class="muted">(${note})</span></div>`;
+}
+
 function renderModelStep(model) {
   const rows = [
     ["Model", model.model],
@@ -323,6 +410,8 @@ function renderClassifierStep(classifier) {
   }
   const rows = [
     ["Category", classifier.category ?? "–"],
+    ["Follow-up", classifier.is_follow_up == null ? "–" : classifier.is_follow_up ? "yes" : "no"],
+    ["Standalone question", classifier.standalone_question ?? "–"],
     ["Reason", classifier.reason ?? "–"],
     ["Model", classifier.model],
     ["Prompt", classifier.prompt_version],
@@ -331,15 +420,16 @@ function renderClassifierStep(classifier) {
   ];
   if (classifier.error) rows.push(["Error", `${classifier.error} → fail-safe: unavailable answer`]);
   const prompt = classifier.instructions
-    ? `<details><summary>Instructions (${escapeHtml(classifier.prompt_version)})</summary><pre>${escapeHtml(classifier.instructions)}</pre></details>`
+    ? `<details><summary>Instructions (${escapeHtml(classifier.prompt_version)})</summary><pre>${escapeHtml(classifier.instructions)}</pre></details>
+       <details><summary>Message: history in tags, if any, then the question</summary><pre>${escapeHtml(classifier.user_message ?? "")}</pre></details>`
     : "";
   return renderStep(
     "Classifier",
     classifier.status,
     formatMs(classifier.duration_ms),
     `<dl class="kv">${rows.map(([key, value]) => `<dt>${key}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>
-     <span class="small">Urgent and out of scope get a fixed text; only relevant goes on to retrieval. The reason is shown here, never logged.</span>${prompt}`,
-    ["D-004", "D-014", "D-017", "D-044"],
+     <span class="small">Urgent and out of scope get a fixed text; only relevant goes on to retrieval. The reason is shown here, never logged. Only the classifier sees the history: the code uses its rewrite only for a follow-up in a conversation.</span>${prompt}`,
+    ["D-004", "D-014", "D-017", "D-044", "D-047"],
     "model",
   );
 }
@@ -358,9 +448,9 @@ function renderLiveTrace(message) {
     `<div class="trace-head"><h2>Trace</h2><span class="muted small">total ${formatMs(trace.total_ms)}</span>
       ${message.simulate ? pill(SIMULATION_LABELS[message.simulate], "simulated") : ""}</div>`,
     renderPhase("Input checks"),
-    renderStep("Validation", "ok", `${message.question.length} characters`,
-      `<span class="muted small">1 to 1000 characters, otherwise HTTP 422 before anything runs. Only the length is logged, never the text.</span>`,
-      ["D-030", "D-013"], "code"),
+    renderStep("Validation", "ok", `${message.question.length} characters · ${message.history.length} earlier messages`,
+      `<span class="muted small">1 to 1000 characters, and at most 3 earlier exchanges, otherwise HTTP 422 before anything runs. Only the lengths are logged, never the text.</span>`,
+      ["D-030", "D-013", "D-047"], "code"),
     renderStep("Warning-sign rules", trace.warning_sign_rules.status,
       trace.warning_sign_rules.matched_rule ? `matched: ${escapeHtml(trace.warning_sign_rules.matched_rule)}` : "no match",
       `<span class="small">Patterns describing a child in a warning-sign situation. A match gives the fixed urgent message at once: no model is called.</span>`,
@@ -369,15 +459,17 @@ function renderLiveTrace(message) {
     renderPhase("Generation"),
     renderStep("Retrieval", retrieval.status,
       `${formatMs(retrieval.duration_ms)} · ${escapeHtml(retrieval.embedding_model)} · top ${retrieval.top_k}`,
-      renderRankRows(retrieval.documents, retrieval.top_k), ["D-024", "D-031"], "both"),
+      renderRetrievalQuery(retrieval.query, message.question) + renderRankRows(retrieval.documents, retrieval.top_k),
+      ["D-024", "D-031", "D-047"], "both"),
     renderModelStep(trace.model),
     renderPhase("Output checks"),
     renderStep("Citation check", citation.status, citation.coverage ? `coverage ${citation.coverage}` : "",
       `${checks}<div class="small">${escapeHtml(citation.note)}</div>`, ["D-006", "D-007"], "code"),
-    renderStep("Dose check", trace.dose_check, "not built yet",
+    renderStep("Dose check", trace.dose_check, "not built",
       `<span class="small">Numbers followed by medicine units (mg, ml, drops…) → answer replaced. Today only the prompt forbids doses.</span>`,
       ["D-019"], "code"),
-    renderStep("Assembly", "ok", "",
+    // Assembly is not a check, so no ok/failed: the badge names the path taken.
+    renderStep("Assembly", assembly.uses_model_text ? "model_text" : "fixed_text", "",
       `<dl class="kv"><dt>Path</dt><dd>${renderInline(assembly.path)}</dd>
         <dt>Outcome</dt><dd>${outcomePill(assembly.outcome)}</dd>
         <dt>Disclaimer language</dt><dd>${escapeHtml(assembly.language ?? "– (fixed Italian text)")}</dd>
@@ -410,6 +502,8 @@ function renderTrace(message) {
     panel.innerHTML = `<p class="muted">Running the workflow…</p>`;
   } else if (message.status === "error") {
     panel.innerHTML = `<p class="error">${escapeHtml(message.error)}</p>`;
+  } else if (message.mode === "history") {
+    panel.innerHTML = `<p class="muted">An earlier exchange of the test case: it was not run, it is sent as history with the question that follows.</p>`;
   } else if (message.mode === "recorded") {
     panel.innerHTML = renderRecordedTrace(message);
   } else {
@@ -474,7 +568,7 @@ async function loadEvaluation() {
   }
 }
 
-// Milestone files are named after the build plan; the page labels a run by its
+// Milestone files are named when the run is saved; the page labels a run by its
 // prompt version, which is what tells the runs apart.
 function milestoneLabel(name) {
   return findMilestone(name)?.prompt_version ?? name;
@@ -627,12 +721,20 @@ document.addEventListener("click", (event) => {
   } else if (target.dataset.view) {
     showView(target.dataset.view);
   } else if (target.dataset.runScenario) {
+    // A scenario starts a new chat, so no earlier question leaks into its history.
     const scenario = findScenario(target.dataset.runScenario);
     showView("chat");
+    newChat();
+    showCaseHistory(scenario);
     askQuestion(scenario.question, scenario.simulate, scenario);
   } else if (target.dataset.replayScenario) {
+    const scenario = findScenario(target.dataset.replayScenario);
     showView("chat");
-    replayRecorded(findScenario(target.dataset.replayScenario));
+    newChat();
+    showCaseHistory(scenario);
+    replayRecorded(scenario);
+  } else if (target.dataset.editMessage) {
+    startEditing(Number(target.dataset.editMessage));
   } else if (target.dataset.message) {
     state.selectedMessage = Number(target.dataset.message);
     renderChat();
@@ -666,6 +768,11 @@ $("#ask-form").addEventListener("submit", (event) => {
     return;
   }
   error.hidden = true;
+  if (state.editingMessage !== null) {
+    // Drop the replaced turn and every turn after it.
+    state.messages = state.messages.slice(0, state.editingMessage);
+    stopEditing();
+  }
   askQuestion(question, $("#simulate").value, null);
   $("#question").value = "";
 });
@@ -682,6 +789,13 @@ $("#question").addEventListener("keydown", (event) => {
 });
 
 $("#dialog-close").addEventListener("click", () => $("#detail-dialog").close());
+
+$("#new-chat").addEventListener("click", newChat);
+
+$("#cancel-edit").addEventListener("click", () => {
+  stopEditing();
+  $("#question").value = "";
+});
 
 loadDecisions();
 loadScenarios();

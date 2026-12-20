@@ -57,7 +57,7 @@ def test_code_and_judge_criteria_are_scored_and_summarised(tmp_path: Path) -> No
 
 
 def test_milestone_index_marks_the_newest_run_as_latest(tmp_path: Path) -> None:
-    for file_name in ("20261219-100000_baseline.json", "20261220-100000_step-5.json"):
+    for file_name in ("20261219-100000_baseline.json", "20261220-100000_grounding.json"):
         run = EvaluationRun(
             created_at="2026-12-19T10:00:00Z",
             test_set_version="v1",
@@ -73,6 +73,6 @@ def test_milestone_index_marks_the_newest_run_as_latest(tmp_path: Path) -> None:
 
     index = write_milestone_index(tmp_path).read_text(encoding="utf-8")
 
-    assert "**Latest result: [20261220-100000_step-5.json]" in index
+    assert "**Latest result: [20261220-100000_grounding.json]" in index
     # Newest first.
-    assert index.index("| step-5 |") < index.index("| baseline |")
+    assert index.index("| grounding |") < index.index("| baseline |")

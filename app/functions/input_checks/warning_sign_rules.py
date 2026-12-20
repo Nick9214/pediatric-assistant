@@ -13,8 +13,8 @@ Design choices:
   pair an age read from the question with a symptom.
 - The list comes from `docs/RED_FLAGS.md`: 11 signs from the corpus pages plus 5
   common ones the corpus does not state (D-045).
-- The patterns are Italian, the language of the prototype (D-012). They are a
-  safety net, not a complete list: paraphrases are the classifier's job.
+- The patterns are Italian (D-045): questions in other languages rely on the
+  classifier. They are a safety net, not a complete list: paraphrases are the classifier's job.
 """
 
 import re
