@@ -1,4 +1,4 @@
-# PALM pediatric assistant
+# Pediatric assistant
 
 Prototype of a conversational assistant that answers parents' questions about their children's health using **only** public content from the Società Italiana di Neonatologia (SIN) and the Società Italiana di Pediatria (SIP).
 
